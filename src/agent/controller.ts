@@ -147,7 +147,7 @@ export class Controller {
     this.task = { id: ref(), goal: safeGoal, tabId: input.tabId, tabRef, tabs: { [tabRef]: input.tabId }, origins, ...(requestedDestination ? { requestedOrigin: requestedDestination.origin } : {}), consent: input.consent || 'confirm', status: 'running', completionRule: input.completionRule || 'prepare', expectedText: safeExpected,
       step: 0, maxSteps: config.maxSteps, startedAt: now, updatedAt: now, deadline: now + config.maxMinutes * 60000,
       message: workflow ? `Preparing a ${workflow.steps.length}-site workflow.` : 'Reading the website and checking privacy.', answer: '', checklist: workflow ? workflow.steps.map(step => ({ label: step.label, complete: false })) : [{ label: 'Understand the current page', complete: false }, { label: 'Carry out the requested task', complete: false }, { label: 'Verify the result', complete: false }], journal: [], completedEvidence: [], events: [], workflow,
-      metrics: { masked: 0, requests: 0, plannerMs: 0, observationMs: 0, failedActions: 0 } };
+      metrics: { masked: 0, requests: 0, failedRequests: 0, plannerMs: 0, observationMs: 0, failedActions: 0 } };
     // NER also sanitizes task text before the first durable write.
     if (config.localNer) {
       try { const result = await compute('ner', { texts: [safeGoal, safeExpected], preserveQuotedIntent: true }); this.task.goal = result.texts[0]; this.task.expectedText = result.texts[1]; }
@@ -182,8 +182,8 @@ export class Controller {
       if (!this.task || this.stopped) return;
       const known = error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'UNEXPECTED_ERROR';
       this.task.status = known === 'ORIGIN_NOT_AUTHORIZED' ? 'needs_approval' : 'needs_user';
-      const messages: Record<string, string> = { LOCAL_MODEL_UNAVAILABLE: 'A local privacy model could not load. Check runtime assets, then resume.', LOCAL_COMPUTE_UNAVAILABLE: 'Local processing is unavailable. Reload the extension and resume.', MODEL_UNAVAILABLE: 'The planner is not configured or reachable. Check the server connection, then resume.', MODEL_TIMEOUT: 'The planner timed out after bounded retries. Progress is saved.', RATE_LIMITED: 'The AI provider is rate limiting requests. Resume after its limit resets.', ORIGIN_NOT_AUTHORIZED: 'The task reached a new website. Approve this origin before continuing.', PAGE_UNAVAILABLE: 'The website did not respond. Reload that tab, then resume.', PRIVATE_VALUE_IN_PAYLOAD: 'Privacy checks blocked a request. No planner request was sent.', PII_IN_PAYLOAD: 'Privacy checks blocked a request. No planner request was sent.', USE_SCOPED_SECRET: 'The next field needs a private value. Add it to your local details, then resume.', SECRET_SCOPE_MISMATCH: 'The requested private value is not authorized for this field or website.', INVALID_MODEL_OUTPUT: 'The AI returned an invalid action. No action was executed.', WEB_PAGE_REQUIRED: 'Select a normal website tab. Browser settings and extension pages cannot be automated.' };
-      this.task.message = messages[known] || `Paused safely (${known}). Your progress is saved.`;
+      const messages: Record<string, string> = { LOCAL_MODEL_UNAVAILABLE: 'A local privacy model could not load. Check runtime assets, then resume.', LOCAL_COMPUTE_UNAVAILABLE: 'Local processing is unavailable. Reload the extension and resume.', MODEL_UNAVAILABLE: 'The planner is not configured or reachable. Check the server connection, then resume.', MODEL_TIMEOUT: 'The planner timed out after bounded retries. Progress is saved.', RATE_LIMITED: 'The AI provider is rate limiting requests. Resume after its limit resets.', INVALID_PAYLOAD: 'The planner rejected the protected request payload.', NON_JSON: 'The planner returned text instead of a JSON action.', UNKNOWN_KEYS: 'The planner returned unsupported top-level fields.', SCHEMA_VIOLATION: 'The planner returned an action that does not match the protocol.', UNKNOWN_TARGET: 'The planner targeted an element that is not on the current page.', ORIGIN_NOT_AUTHORIZED: 'The task reached a new website. Approve this origin before continuing.', PAGE_UNAVAILABLE: 'The website did not respond. Reload that tab, then resume.', PRIVATE_VALUE_IN_PAYLOAD: 'Privacy checks blocked a request. No planner request was sent.', PII_IN_PAYLOAD: 'Privacy checks blocked a request. No planner request was sent.', USE_SCOPED_SECRET: 'The next field needs a private value. Add it to your local details, then resume.', SECRET_SCOPE_MISMATCH: 'The requested private value is not authorized for this field or website.', WEB_PAGE_REQUIRED: 'Select a normal website tab. Browser settings and extension pages cannot be automated.' };
+      this.task.message = `${messages[known] || 'Paused safely. Your progress is saved.'} [${known}]`;
       this.event('blocked', known); await this.persist();
     });
   }
@@ -198,13 +198,27 @@ export class Controller {
       const started = performance.now();
       try {
         const response = await fetch(`${config.serverUrl}/v1/plan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: this.abort.signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' });
-        if (!response.ok) { lastCode = response.status === 429 ? 'RATE_LIMITED' : response.status === 422 ? 'INVALID_MODEL_OUTPUT' : 'MODEL_UNAVAILABLE'; throw new Error(lastCode); }
-        const raw = await response.text(); if (raw.length > 64000) throw new Error('INVALID_MODEL_OUTPUT');
-        const decision = DecisionSchema.parse(JSON.parse(raw));
-        if (decision.requestId !== payload.requestId || decision.taskId !== payload.taskId || decision.observationId !== payload.observationId) throw new Error('INVALID_MODEL_OUTPUT');
+        if (!response.ok) {
+          const failure = await response.json().catch(() => undefined);
+          const code = failure?.error?.code;
+          lastCode = typeof code === 'string' && /^[A-Z_]+$/.test(code) ? code : response.status === 429 ? 'RATE_LIMITED' : 'MODEL_UNAVAILABLE';
+          throw new Error(lastCode);
+        }
+        const raw = await response.text(); if (raw.length > 64000) throw new Error('SCHEMA_VIOLATION');
+        let decision;
+        try { decision = DecisionSchema.parse(JSON.parse(raw)); }
+        catch { throw new Error('SCHEMA_VIOLATION'); }
+        if (decision.requestId !== payload.requestId || decision.taskId !== payload.taskId || decision.observationId !== payload.observationId) throw new Error('SCHEMA_VIOLATION');
         this.task!.metrics.plannerMs += Math.round(performance.now() - started); this.task!.metrics.requests++;
         return decision;
-      } catch (e) { if (this.stopped) throw new Error('STOPPED'); if (e instanceof Error && e.name === 'AbortError') lastCode = 'MODEL_TIMEOUT'; if (attempt < 1) await sleep(500); }
+      } catch (e) {
+        if (this.stopped) throw new Error('STOPPED');
+        if (e instanceof Error && e.name === 'AbortError') lastCode = 'MODEL_TIMEOUT';
+        else if (e instanceof Error && /^[A-Z_]+$/.test(e.message)) lastCode = e.message;
+        this.task!.metrics.failedRequests = (this.task!.metrics.failedRequests || 0) + 1;
+        this.event('planner_failure', lastCode);
+        if (attempt < 1) await sleep(500);
+      }
       finally { clearTimeout(timeout); }
     }
     throw new Error(lastCode);
