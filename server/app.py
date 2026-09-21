@@ -118,6 +118,37 @@ def log_model_rejection(code: str, raw: object, validation_error=None) -> str:
     logger.warning('planner_rejected code=%s path=%s raw=%r', code, path, sanitize_model_log(raw))
     return code
 
+def strip_thinking(raw: object) -> str:
+    """Remove Qwen-style hidden reasoning before the bounded JSON parse."""
+    return re.sub(r'<think>.*?</think>', '', str(raw or ''), flags=re.IGNORECASE | re.DOTALL).strip()
+
+def first_json_object(raw: str) -> str | None:
+    """Return the first balanced JSON object without accepting surrounding prose."""
+    start = raw.find('{')
+    if start < 0:
+        return None
+    depth = 0
+    quoted = False
+    escaped = False
+    for index, character in enumerate(raw[start:], start):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif character == '\\':
+                escaped = True
+            elif character == '"':
+                quoted = False
+            continue
+        if character == '"':
+            quoted = True
+        elif character == '{':
+            depth += 1
+        elif character == '}':
+            depth -= 1
+            if depth == 0:
+                return raw[start:index + 1]
+    return None
+
 def exact_intent_phrase(goal: str) -> str | None:
     """Return a safe quoted search phrase from an explicit media/search goal."""
     if not re.search(r'\b(?:search|find|look\s+up|query|exact\s+phrase|watch|play|video|song)\b', goal, re.I):
@@ -217,7 +248,7 @@ async def plan(request: Request):
     providers = [configuration(), fallback_configuration()]
     providers = [item for item in providers if configured_provider(*item)]
     if not providers: return error('MODEL_UNAVAILABLE')
-    body_template = {'temperature': 0.1, 'max_tokens': 2200,
+    body_template = {'temperature': 0.1, 'max_tokens': 900, 'think': False,
             'messages': [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}],
             'response_format': {'type': 'json_object'}}
     last_error = 'MODEL_UNAVAILABLE'
@@ -243,15 +274,20 @@ async def plan(request: Request):
                 raw = response.json()['choices'][0]['message']['content']
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
                 last_error = log_model_rejection('NON_JSON', '[provider response did not contain choices[0].message.content]'); continue
+            normalized = first_json_object(strip_thinking(raw))
+            if normalized is None:
+                last_error = log_model_rejection('NON_JSON', raw); continue
             try:
-                parsed = json.loads(raw)
+                parsed = json.loads(normalized)
             except (TypeError, json.JSONDecodeError):
                 last_error = log_model_rejection('NON_JSON', raw); continue
             if not isinstance(parsed, dict):
                 last_error = log_model_rejection('SCHEMA_VIOLATION', raw); continue
-            unknown_keys = set(parsed) - {'decision', 'action', 'message', 'evidenceRefs', 'workflowStepComplete', 'workflowNextApp'}
+            allowed_keys = {'decision', 'action', 'message', 'evidenceRefs', 'workflowStepComplete', 'workflowNextApp'}
+            unknown_keys = set(parsed) - allowed_keys
             if unknown_keys:
-                last_error = log_model_rejection('UNKNOWN_KEYS', raw); continue
+                logger.info('planner_normalized code=UNKNOWN_KEYS dropped=%s raw=%r', sorted(unknown_keys), sanitize_model_log(raw))
+                parsed = {key: value for key, value in parsed.items() if key in allowed_keys}
             recovered = youtube_search_recovery(payload, parsed)
             if recovered:
                 parsed = {'decision': 'ACTION', 'message': 'Continuing the explicit public search phrase.', 'evidenceRefs': [], 'action': recovered}

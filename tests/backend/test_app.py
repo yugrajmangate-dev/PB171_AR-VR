@@ -84,11 +84,24 @@ def test_non_json_model_output_has_a_distinct_code(client, monkeypatch):
     assert response.status_code == 422
     assert response.json()['error']['code'] == 'NON_JSON'
 
-def test_unknown_top_level_model_keys_have_a_distinct_code(client, monkeypatch):
+def test_unknown_top_level_model_keys_are_dropped_before_validation(client, monkeypatch):
     provider(monkeypatch, {'decision': 'NEEDS_USER', 'message': 'Choose a document.', 'evidenceRefs': [], 'extra': 'unsupported'})
     response = client.post('/v1/plan', json=payload())
-    assert response.status_code == 422
-    assert response.json()['error']['code'] == 'UNKNOWN_KEYS'
+    assert response.status_code == 200
+    assert 'extra' not in response.json()
+
+def test_thinking_and_surrounding_prose_do_not_break_first_json_object(client, monkeypatch):
+    monkeypatch.setenv('PLANNER_BASE_URL', 'https://provider.example/v1')
+    monkeypatch.setenv('PLANNER_MODEL', 'open-model')
+    monkeypatch.setenv('PLANNER_API_KEY', 'synthetic-test-key')
+    answer = '<think>long hidden reasoning</think>Here is the action: {"decision":"NEEDS_USER","message":"Choose a document.","evidenceRefs":[]} trailing prose'
+    def handler(request):
+        return httpx.Response(200, json={'choices': [{'message': {'content': answer}}]})
+    original = httpx.AsyncClient
+    monkeypatch.setattr(production.httpx, 'AsyncClient', lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs))
+    response = client.post('/v1/plan', json=payload())
+    assert response.status_code == 200
+    assert response.json()['decision'] == 'NEEDS_USER'
 
 def test_rate_limit_remains_a_failure(client, monkeypatch):
     provider(monkeypatch, {}, 429)
