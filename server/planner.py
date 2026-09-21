@@ -38,6 +38,7 @@ class ActionSchema(BaseModel):
     # or a single printable character). Issue #84: lets the agent submit a
     # filled search box instead of being stuck after TYPE-ing into it.
     key: Optional[str] = None
+    app: Optional[str] = None
 
 
 class ChecklistItem(BaseModel):
@@ -342,7 +343,7 @@ ALWAYS include the "checklist" array in your output (rule 16). It is your cross-
 
         # Normalize action type
         raw_type = str(data.get("type", "")).upper().strip()
-        valid_types = {"CLICK", "TYPE", "SCROLL", "SELECT", "NAVIGATE", "WAIT", "KEY", "DONE"}
+        valid_types = {"CLICK", "TYPE", "SCROLL", "SELECT", "NAVIGATE", "WAIT", "KEY", "OPEN_APP", "DONE"}
         
         if raw_type not in valid_types:
             logger.warning(f"Invalid action type: {raw_type}")
@@ -413,6 +414,10 @@ ALWAYS include the "checklist" array in your output (rule 16). It is your cross-
         if wait_ms is not None:
             wait_ms = max(0, min(wait_ms, 30_000))
 
+        app_name = str(data.get("app", "")).lower() or None
+        if raw_type == "OPEN_APP" and app_name not in {"gmail", "chatgpt", "whatsapp"}:
+            return self._fallback_action(interactive_elements, "OPEN_APP requires an approved app name")
+
         # Validate target element existence if targetId is required
         valid_element_ids = {
             el.get("id") for el in interactive_elements if el.get("id") is not None
@@ -475,6 +480,7 @@ ALWAYS include the "checklist" array in your output (rule 16). It is your cross-
             url=url,
             waitMs=wait_ms,
             key=key_name,
+            app=app_name,
         )
 
         return PlannerResult(

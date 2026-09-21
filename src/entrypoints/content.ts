@@ -1,680 +1,100 @@
-import { defineContentScript } from 'wxt/sandbox';
+import { defineContentScript } from 'wxt/utils/define-content-script';
 import { browser } from 'wxt/browser';
-import { extract, getPageContext, maskLabel } from '../lib/dom';
-import { executeWithRetry, executeWithResilience, circuitBreaker } from '../lib/actions';
-import { visionPipeline } from '../lib/vision/florence2';
-
-/**
- * Content Script - DOM Capture + PII Redaction + Action Execution
- *
- * This script runs in the page context and:
- * 1. Captures DOM structure and accessibility tree
- * 2. Detects and redacts PII before sending to server
- * 3. Executes actions (click, type, scroll) on elements
- * 4. Posts sanitized data to the background script
- */
-
-// Messages the background worker can send us.
-type AgentRequest =
-    | { type: 'EXTRACT' }
-    | { type: 'EXECUTE'; action: import('../lib/actions').Action }
-    | { type: 'PING' }
-    | { type: 'capturePage' }
-    | { type: 'HIGHLIGHT'; selector: string }
-    | { type: 'VISION_EXTRACT' } // New: DOM + Vision extraction
-    | { type: 'VISION_OCR' }; // #100: on-device OCR confirm
-
-function isAgentRequest(msg: unknown): msg is AgentRequest {
-    if (typeof msg !== 'object' || msg === null || !('type' in msg)) return false;
-    const t = (msg as { type: unknown }).type;
-    return t === 'EXTRACT' || t === 'EXECUTE' || t === 'PING'
-        || t === 'capturePage' || t === 'HIGHLIGHT' || t === 'VISION_EXTRACT'
-        || t === 'VISION_OCR';
-}
-
-const HIGHLIGHT_ID = '__agent-highlight';
-const HIGHLIGHT_MS = 2500;
+import { extract, getElementById } from '../lib/dom';
+import { execute } from '../lib/actions';
+import { secretKind } from '../agent/privacy';
+import { ref, type LocalElement, type AgentAction } from '../agent/protocol';
 
 export default defineContentScript({
-    matches: ['<all_urls>'],
-    main(ctx) {
-        console.log('[agent] content script loaded on', location.href);
-
-        // Initialize PII detector
-        const piiDetector = new PIIDetector();
-
-        // Capture DOM snapshot with PII redaction
-        function captureDOM(): SanitizedDOMSnapshot {
-            const a11yTree = buildAccessibilityTree(document.documentElement);
-            const interactiveElements = captureInteractiveElements();
-
-            // Sanitize URL to remove query params that may contain PII
-            const url = new URL(window.location.href);
-            url.search = '';
-
-            return {
-                url: url.toString(),
-                title: document.title,
-                timestamp: Date.now(),
-                // SECURITY: Never send raw HTML — it contains user input (passwords, Aadhaar, PAN)
-                // Instead send sanitized interactive elements only
-                accessibilityTree: a11yTree,
-                interactiveElements,
-                detectedPII: piiDetector.scanDocument(),
-                // Page geometry + scroll affordance (issue #59): lets the planner
-                // know the form continues below the fold so it can scroll.
-                context: getPageContext(),
-            };
-        }
-
-        /**
-         * Extract DOM elements + run vision inference if DOM has few elements.
-         * Falls back to DOM-only when vision is unavailable.
-         */
-        async function extractWithVision(): Promise<{
-            ok: boolean;
-            elements: any[];
-            context: any;
-            vision?: {
-                used: boolean;
-                boxes?: Array<{ x: number; y: number; width: number; height: number; label: string }>;
-                error?: string;
-            };
-        }> {
-            const domElements = extract();
-            const context = getPageContext();
-
-            // If DOM found enough elements, no need for vision
-            if (domElements.length >= 3) {
-                return { ok: true, elements: domElements, context, vision: { used: false } };
-            }
-
-            // Request screenshot from background script
-            try {
-                const screenshotResult: any = await browser.runtime.sendMessage({ type: 'CAPTURE_SCREENSHOT' });
-                if (!screenshotResult?.dataUrl) {
-                    console.warn('[vision] Failed to capture screenshot, using DOM-only');
-                    return { ok: true, elements: domElements, context, vision: { used: false } };
-                }
-
-                // Initialize vision pipeline if not already done
-                if (!visionPipeline.isInitialized()) {
-                    try {
-                        await visionPipeline.initialize();
-                    } catch (initErr) {
-                        console.warn('[vision] Failed to initialize vision pipeline:', initErr);
-                        return { ok: true, elements: domElements, context, vision: { used: false } };
-                    }
-                }
-
-                // Run OCR to detect text elements
-                const visionResult = await visionPipeline.processImage(screenshotResult.dataUrl, {
-                    task: 'ocr',
-                });
-
-                // Merge vision boxes with DOM elements
-                const mergedElements = mergeVisionWithDOM(domElements, visionResult);
-
-                return {
-                    ok: true,
-                    elements: mergedElements,
-                    context,
-                    vision: {
-                        used: true,
-                        boxes: visionResult.boundingBoxes?.map(b => ({
-                            x: b.x,
-                            y: b.y,
-                            width: b.width,
-                            height: b.height,
-                            label: b.label || '',
-                        })),
-                    },
-                };
-            } catch (visionErr) {
-                console.warn('[vision] Vision extraction failed, using DOM-only:', visionErr);
-                return { ok: true, elements: domElements, context, vision: { used: false } };
-            }
-        }
-
-        /**
-         * Issue #100 confirm path: OCR the visible screen and return ONLY the
-         * text. The raw screenshot stays on-device (captured by the SW via
-         * captureVisibleTab, processed here in the content script's Florence-2
-         * pipeline). We never ship pixels or a PII-laden DOM back to the SW -
-         * just the OCR string, which the SW matches against the open goals.
-         *
-         * ok:false (rather than throwing) lets the caller degrade cleanly to
-         * the deterministic backstop when the model is unavailable.
-         */
-        async function ocrVisibleScreen(): Promise<{
-            ok: boolean;
-            text?: string;
-            error?: string;
-        }> {
-            try {
-                const screenshotResult: any = await browser.runtime.sendMessage({ type: 'CAPTURE_SCREENSHOT' });
-                if (!screenshotResult?.dataUrl) {
-                    return { ok: false, error: 'no screenshot' };
-                }
-                if (!visionPipeline.isInitialized()) {
-                    try {
-                        await visionPipeline.initialize();
-                    } catch (initErr) {
-                        return { ok: false, error: 'vision init failed: ' + String(initErr) };
-                    }
-                }
-                const result = await visionPipeline.processImage(screenshotResult.dataUrl, {
-                    task: 'ocr',
-                });
-                const text = result?.text ?? (result?.data as any)?.text ?? '';
-                if (!text) return { ok: false, error: 'empty ocr' };
-                return { ok: true, text };
-            } catch (e) {
-                return { ok: false, error: String(e) };
-            }
-        }
-
-        /**
-         * Merge vision-detected bounding boxes with DOM-extracted elements.
-         * Adds vision boxes as synthetic elements when DOM is insufficient.
-         */
-        function mergeVisionWithDOM(
-            domElements: any[],
-            visionResult: any
-        ): any[] {
-            if (!visionResult?.boundingBoxes?.length) {
-                return domElements;
-            }
-
-            const visionElements = visionResult.boundingBoxes.map((box: any, i: number) => ({
-                id: domElements.length + i + 1,
-                stableId: `vision_${i}`,
-                tag: 'vision-box',
-                type: null,
-                role: 'text',
-                label: box.label || `Element ${i + 1}`,
-                x: box.x,
-                y: box.y,
-                width: box.width,
-                height: box.height,
-                interactive: false,
-                isVisionBox: true,
-            }));
-
-            // Combine DOM elements with vision boxes
-            return [...domElements, ...visionElements];
-        }
-
-        // Capture interactive elements for action targeting
-        function captureInteractiveElements(): InteractiveElement[] {
-            // Reuse extract() to get consistent IDs
-            const extracted = extract();
-            return extracted.map(el => ({
-                ...el,
-                // Convert to the format expected by the old interface
-                name: '',
-                rect: { x: el.x, y: el.y, width: el.width, height: el.height },
-                isPassword: false,
-            }));
-        }
-
-        // Build simplified accessibility tree
-        function buildAccessibilityTree(root: HTMLElement): ARIAElement[] {
-            const nodes: ARIAElement[] = [];
-
-            function traverse(node: Node, depth: number = 0) {
-                if (node.nodeType === Node.ELEMENT_NODE) {
-                    const el = node as HTMLElement;
-                    const role = el.getAttribute('role') || getDefaultRole(el.tagName);
-
-                    if (role && role !== 'presentation' && role !== 'none') {
-                        nodes.push({
-                            role,
-                            name: el.getAttribute('aria-label') || maskLabel(el.textContent?.trim().slice(0, 100)) || '',
-                            expanded: el.getAttribute('aria-expanded') === 'true',
-                            checked: el.getAttribute('aria-checked') || undefined,
-                            required: el.getAttribute('aria-required') === 'true',
-                            disabled:
-                                ('disabled' in el && (el as HTMLInputElement).disabled) ||
-                                el.getAttribute('aria-disabled') === 'true',
-                            depth,
-                        });
-                    }
-                }
-
-                for (const child of node.childNodes) {
-                    traverse(child, depth + 1);
-                }
-            }
-
-            traverse(root);
-            return nodes;
-        }
-
-        function getDefaultRole(tag: string): string {
-            const roleMap: Record<string, string> = {
-                'BUTTON': 'button',
-                'A': 'link',
-                'INPUT': 'textbox',
-                'SELECT': 'combobox',
-                'TEXTAREA': 'textbox',
-                'NAV': 'navigation',
-                'MAIN': 'main',
-                'HEADER': 'banner',
-                'FOOTER': 'contentinfo',
-                'ARTICLE': 'article',
-                'SECTION': 'region',
-                'DETAILS': 'group',
-                'SUMMARY': 'button',
-            };
-            return roleMap[tag.toUpperCase()] || '';
-        }
-
-        /**
-         * Outline an element so the person can see where a detection came
-         * from. Called when a row in the detections table is clicked.
-         *
-         * The overlay is a fixed-position div with no href, role or tabindex,
-         * so captureInteractiveElements() and extract() will not pick it up as
-         * a page element. pointer-events: none keeps it from swallowing clicks.
-         */
-        function highlight(selector: string): { ok: boolean; error?: string } {
-            let el: Element | null = null;
-            try {
-                el = document.querySelector(selector);
-            } catch {
-                return { ok: false, error: 'invalid selector' };
-            }
-            if (!el) return { ok: false, error: 'element not on page' };
-
-            el.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
-
-            // Read the rect after scrolling, or the box lands where the
-            // element used to be.
-            const rect = el.getBoundingClientRect();
-
-            document.getElementById(HIGHLIGHT_ID)?.remove();
-
-            const box = document.createElement('div');
-            box.id = HIGHLIGHT_ID;
-            box.style.cssText = [
-                'position:fixed',
-                `top:${rect.top - 3}px`,
-                `left:${rect.left - 3}px`,
-                `width:${rect.width + 6}px`,
-                `height:${rect.height + 6}px`,
-                'border:2px solid #C2413B',
-                'border-radius:3px',
-                'background:rgba(194,65,59,0.12)',
-                'pointer-events:none',
-                'z-index:2147483647',
-            ].join(';');
-            document.body.appendChild(box);
-
-            setTimeout(() => box.remove(), HIGHLIGHT_MS);
-            return { ok: true };
-        }
-
-        // Listen for messages from background script and the popup.
-        // 'capturePage' is handled here rather than through a command
-        // registration — WXT's ctx has no addCommand().
-        browser.runtime.onMessage.addListener(async (message: unknown) => {
-            if (!isAgentRequest(message)) return;
-
-            if (message.type === 'EXTRACT') {
-                return Promise.resolve({
-                    ok: true,
-                    elements: extract(),
-                    context: getPageContext(),
-                });
-            }
-
-            if (message.type === 'EXECUTE') {
-                // Use resilient execution with circuit breaker
-                const result = await executeWithResilience(message.action);
-                if (!result.ok && message.action.targetId !== undefined) {
-                    circuitBreaker.recordFailure(message.action.targetId);
-                } else if (result.ok && message.action.targetId !== undefined) {
-                    circuitBreaker.recordSuccess(message.action.targetId);
-                }
-                return result;
-            }
-
-            if (message.type === 'PING') {
-                return Promise.resolve({ ok: true, url: location.href });
-            }
-
-            if (message.type === 'capturePage') {
-                return Promise.resolve(captureDOM());
-            }
-
-            if (message.type === 'VISION_EXTRACT') {
-                return Promise.resolve(extractWithVision());
-            }
-
-            if (message.type === 'VISION_OCR') {
-                // Issue #100 confirm path: OCR the currently-visible screen and
-                // return just the text. The screenshot is captured by the SW
-                // and stays on-device; we run Florence-2 OCR locally and send
-                // back plain OCR text (never the raw pixels, never a PII-heavy
-                // DOM). If the model isn't ready / can't init, we report ok:false
-                // so the caller falls back to the deterministic backstop.
-                return Promise.resolve(ocrVisibleScreen());
-            }
-
-            if (message.type === 'HIGHLIGHT') {
-                return Promise.resolve(highlight(message.selector));
-            }
-
-            return;
-        });
-
-        // Listen for PII scrubbing requests
-        ctx.addEventListener(window, 'message', (event) => {
-            if (event.data?.type === 'SCRUB_PII') {
-                const scrubbed = piiDetector.scrubHTML(event.data.html);
-                event.source?.postMessage({ type: 'SCRUBBED', html: scrubbed });
-            }
-        });
-
-        // Dev-only console hook for manual testing from DevTools.
-        // import.meta.env.DEV is false in production builds, so this whole
-        // block is dead-code-eliminated and never ships.
-        if (import.meta.env.DEV) {
-            (window as unknown as Record<string, unknown>).__agent = {
-                extract,
-                execute: executeWithRetry,
-                context: getPageContext,
-                captureDOM,
-                extractWithVision,
-                highlight,
-                piiDetector,
-                visionPipeline,
-            };
-        }
-    },
-});
-
-// PII Detection Engine
-class PIIDetector {
-    // Instance member, not static: every lookup below goes through `this`,
-    // and `this.PATTERNS` is undefined on a static member.
-    private readonly PATTERNS: Record<string, RegExp> = {
-        // Indian PII
-        AADHAAR: /^\d{4}\s?\d{4}\s?\d{4}$/u,
-        PAN: /^[A-Z]{5}\d{4}[A-Z]{1}$/u,
-        IFSC: /^[A-Z]{4}0[A-Z0-9]{7}$/u,
-        PHONE: /^\+?[1-9]\d{9,11}$/u,
-        EMAIL: /^[^\s@]+@[^\s@]+\.[^\s@]+$/u,
-
-        // International PII
-        CREDIT_CARD: /^\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}$/u,
-        SSN: /^\d{3}-?\d{2}-?\d{4}$/u,
-
-        // Sensitive content
-        PASSWORD_FIELD: /password|passwd|pwd|pin/i,
-        API_KEY: /api[_-]?key|apikey|access[_-]?token/i,
-    };
-
-    scanDocument(): DetectedPII[] {
-        const detections: DetectedPII[] = [];
-
-        // Scan input values
-        document.querySelectorAll('input').forEach(input => {
-            const type = input.getAttribute('type')?.toLowerCase() || 'text';
-            const name = input.getAttribute('name') || input.getAttribute('id') || '';
-
-            if (type === 'password' || this.PATTERNS.PASSWORD_FIELD.test(name)) {
-                detections.push({
-                    type: 'PASSWORD_FIELD',
-                    selector: this.getElementSelector(input),
-                    confidence: 0.99,
-                    isVerified: true,
-                    redacted: true,
-                });
-            } else if (input.value) {
-                for (const [piiType, pattern] of Object.entries(this.PATTERNS)) {
-                    if (piiType === 'PASSWORD_FIELD') continue;
-                    if (pattern.test(input.value)) {
-                        detections.push(this.record(piiType, input.value, input));
-                    }
-                }
-            }
-        });
-
-        // Scan text content for PII — use exec() in a loop for non-anchored matches
-        document.querySelectorAll('div, span, p, td, th, label').forEach(el => {
-            const text = el.textContent || '';
-            for (const [piiType, pattern] of Object.entries(this.PATTERNS)) {
-                if (piiType === 'PASSWORD_FIELD') continue;
-
-                // Strip the anchors so the pattern can match anywhere in the
-                // text. Remove both ^ and $ anchors.
-                let source = pattern.source;
-                if (source.startsWith('^')) source = source.slice(1);
-                if (source.endsWith('$')) source = source.slice(0, -1);
-                const scanPattern = new RegExp(source, pattern.flags.replace('u', 'gu'));
-
-                let match: RegExpExecArray | null;
-                while ((match = scanPattern.exec(text)) !== null) {
-                    detections.push(this.record(piiType, match[0], el));
-
-                    // A zero-length match would spin forever.
-                    if (match.index === scanPattern.lastIndex) scanPattern.lastIndex++;
-                }
-            }
-        });
-
-        return detections;
+  matches: ['http://*/*', 'https://*/*'], allFrames: true, runAt: 'document_idle',
+  main() {
+    const frameRef = ref(); const nodeRefs = new WeakMap<Element, string>();
+    let activeObservation = ''; let latest: LocalElement[] = [];
+    const handled = new Set<string>();
+    const idFor = (node: Element) => { if (!nodeRefs.has(node)) nodeRefs.set(node, ref()); return nodeRefs.get(node)!; };
+    function rawLabel(node: Element, fallback: string) {
+      const input = node as HTMLInputElement;
+      return node.getAttribute('aria-label') || (input.labels ? Array.from(input.labels).map(l => l.textContent || '').join(' ') : '') || node.getAttribute('placeholder') || (['BUTTON', 'A', 'SUMMARY'].includes(node.tagName) ? node.textContent : '') || fallback;
     }
-
-    /**
-     * Turn a match into a detection record.
-     *
-     * The raw value is used here and then dropped. It is never stored on the
-     * record, not even truncated — the first four characters of an Aadhaar
-     * number are four real digits, and this record is rendered in the privacy
-     * panel and included in the export.
-     *
-     * The checksum has to run at this point for the same reason: once the
-     * record exists there is no value left to validate. The old code ran it
-     * afterwards on an already-masked string, so `isVerified` was always false.
-     */
-    private record(piiType: string, raw: string, el: Element): DetectedPII {
-        const verified = this.checksumOk(piiType, raw);
+    function capture(observationId: string) {
+      activeObservation = observationId;
+      latest = extract().map(e => {
+        const node = getElementById(e.id)!; const input = node as HTMLInputElement;
+        const label = rawLabel(node, e.label).trim(); const kind = node instanceof HTMLInputElement ? node.type : e.tag;
+        const role = ['button', 'link', 'textbox', 'combobox', 'checkbox', 'radio', 'tab', 'generic'].includes(e.role) ? e.role : 'generic';
+        const isValue = node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement;
+        const value = isValue ? node.value : node instanceof HTMLElement && node.isContentEditable ? node.textContent || '' : '';
+        const options = node instanceof HTMLSelectElement ? Array.from(node.options).map(o => ({ ref: idFor(o), label: o.label, selected: o.selected })) : [];
+        const optionValues = node instanceof HTMLSelectElement ? Object.fromEntries(Array.from(node.options).map(o => [idFor(o), o.value])) : {};
+        const sensitiveKind = secretKind(label, kind);
+        const isSubmit = (node instanceof HTMLButtonElement && node.type === 'submit' && Boolean(node.form)) || (node instanceof HTMLInputElement && node.type === 'submit');
+        const link = node instanceof HTMLAnchorElement && /^https?:$/.test(node.protocol) ? node.href : undefined;
         return {
-            type: piiType as PIIType,
-            selector: this.getElementSelector(el),
-            confidence: this.getConfidence(piiType, verified),
-            isVerified: verified,
-            redacted: true,
-        };
+          ref: idFor(node), frameRef, frameId: 0, origin: location.origin, localId: e.id,
+          role, label, kind, bounds: [e.x, e.y, e.width, e.height], enabled: e.interactive,
+          filled: Boolean(value), required: Boolean(input.required), valid: !input.validity || input.validity.valid,
+          checked: ['checkbox', 'radio'].includes(kind) ? input.checked : node.getAttribute('aria-checked') === 'true' ? true : null,
+          sensitive: Boolean(sensitiveKind), ...(sensitiveKind ? { secretKind: sensitiveKind } : {}),
+          consequential: isSubmit || (['button', 'link'].includes(e.role) && /\b(submit|send|pay|purchase|buy|book|delete|remove|publish|confirm|apply now|place order|sign up|register|save)\b/i.test(label)),
+          options, optionValues, rawValue: value,
+          ...(link ? { linkUrl: link, linkRef: idFor(node) } : {}),
+        } satisfies LocalElement;
+      });
+      const fragments: Array<{ ref: string; text: string }> = [];
+      const visit = (root: Document | ShadowRoot) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent || parent.closest('script,style,noscript,template,[aria-hidden="true"],#__agent-cursor')) return NodeFilter.FILTER_REJECT;
+          const style = getComputedStyle(parent);
+          return style.display === 'none' || style.visibility === 'hidden' || parent.getClientRects().length === 0 || !node.textContent?.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        } });
+        let node: Node | null;
+        while ((node = walker.nextNode())) fragments.push({ ref: idFor(node.parentElement!), text: node.textContent!.trim() });
+        for (const host of root.querySelectorAll('*')) if (host.shadowRoot && host.id !== '__agent-cursor') visit(host.shadowRoot);
+      }; visit(document);
+      if (latest.length > 1000 || fragments.reduce((n, t) => n + t.text.length, 0) > 350000) throw new Error('PAGE_SCAN_LIMIT');
+      // Group siblings without losing fragments from a privacy scan.
+      const grouped = new Map<string, string>(); for (const t of fragments) grouped.set(t.ref, `${grouped.get(t.ref) || ''} ${t.text}`.trim());
+      const text = [...grouped].map(([ref, text]) => ({ ref, text }));
+      return { elements: latest, text, url: location.href, frameRef, scroll: { x: scrollX, y: scrollY, moreBelow: scrollY + innerHeight < document.documentElement.scrollHeight - 4 },
+        visualNeeded: Boolean(document.querySelector('canvas, img:not([aria-hidden="true"]), [role="img"]')) };
     }
-
-    /** Run the type's checksum, where one exists. */
-    private checksumOk(type: string, raw: string): boolean {
-        if (type === 'AADHAAR') return this.verhoeffCheck(raw.replace(/[\s-]/g, ''));
-        if (type === 'PAN') return this.validatePAN(raw.trim().toUpperCase());
-        if (type === 'CREDIT_CARD') return this.luhnCheck(raw.replace(/[\s-]/g, ''));
-        // No checksum exists for these — a pattern match is all we have.
-        return false;
+    async function act(action: AgentAction, localValue?: string, approved = false) {
+      if (action.observationId !== activeObservation) return { ok: false, code: 'STALE_OBSERVATION' };
+      if (handled.has(action.id)) return { ok: false, code: 'DUPLICATE_ACTION' };
+      const target = latest.find(e => e.ref === action.target);
+      const node = target ? getElementById(target.localId) : undefined;
+      if (action.target && (!node?.isConnected || !target?.enabled)) return { ok: false, code: 'STALE_TARGET' };
+      const searchField = Boolean(target && ['textbox', 'combobox'].includes(target.role) && /\b(?:search|query|find)\b/i.test(`${target.label} ${target.kind}`));
+      if ((target?.consequential || action.type === 'SUBMIT' || (action.key === 'Enter' && !searchField)) && !approved) return { ok: false, code: 'CONSENT_REQUIRED' };
+      if (target && node && rawLabel(node, target.label).trim() !== target.label) return { ok: false, code: 'TARGET_CHANGED' };
+      if (action.type === 'UPLOAD') return { ok: false, code: 'CHOOSE_FILE_IN_BROWSER' };
+      handled.add(action.id); if (handled.size > 200) handled.delete(handled.values().next().value!);
+      if (action.type === 'KEY' && action.key === 'Enter' && node instanceof HTMLInputElement && node.form) {
+        node.form.requestSubmit(); return { ok: true, verified: false, code: 'SUBMISSION_DISPATCHED' };
+      }
+      if (action.type === 'SUBMIT') {
+        if (node instanceof HTMLButtonElement || node instanceof HTMLInputElement) node.click();
+        else if (node instanceof HTMLFormElement) node.requestSubmit();
+        else return { ok: false, code: 'NOT_A_SUBMIT_CONTROL' };
+        return { ok: true, verified: false, code: 'SUBMISSION_DISPATCHED' };
+      }
+      const value = action.type === 'FILL_SECRET' ? localValue : action.type === 'SELECT' && target ? target.optionValues[action.value || ''] : action.value;
+      if (action.type === 'FILL_SECRET' && value === undefined) return { ok: false, code: 'SECRET_UNAVAILABLE' };
+      if (action.type === 'SELECT' && value === undefined) return { ok: false, code: 'UNKNOWN_OPTION' };
+      const translated = { type: action.type === 'FILL_SECRET' ? 'TYPE' : action.type, targetId: target?.localId, value,
+        scrollDirection: action.direction, scrollAmount: action.amount, key: action.key, waitMs: action.waitMs };
+      if (!['TYPE', 'SELECT', 'CLICK', 'SCROLL', 'KEY', 'WAIT'].includes(translated.type)) return { ok: false, code: 'UNSUPPORTED_CONTENT_ACTION' };
+      const beforeChecked = node instanceof HTMLInputElement ? node.checked : null;
+      const result = await execute(translated as Parameters<typeof execute>[0]);
+      if (!result.ok) return { ok: false, code: result.stale ? 'STALE_TARGET' : 'ACTION_FAILED' };
+      const verified = ['TYPE', 'SELECT'].includes(translated.type) && node && 'value' in node ? node.value === value : node instanceof HTMLInputElement && ['checkbox', 'radio'].includes(node.type) ? node.checked !== beforeChecked : false;
+      return { ok: true, verified, code: verified ? 'VALUE_VERIFIED' : 'AWAITING_OBSERVATION' };
     }
-
-    scrubHTML(html: string): string {
-        let scrubbed = html;
-
-        // Redact password fields
-        scrubbed = scrubbed.replace(/(<input[^>]*type=["']password["'][^>]*)>/g, '$1 data-pii-redacted="true">');
-        scrubbed = scrubbed.replace(/(<input[^>]*name=["'][^"']*password[^"']*["'][^>]*)>/g, '$1 data-pii-redacted="true">');
-
-        // Mask detected PII values in text content — use global flag for multiple matches
-        scrubbed = scrubbed.replace(
-            /(\d{4}\s?\d{4}\s?\d{4})/g,
-            'XXX XXX XXX'
-        );
-
-        scrubbed = scrubbed.replace(
-            /([A-Z]{5}\d{4}[A-Z]{1})/g,
-            'XXXXX9999X'
-        );
-
-        return scrubbed;
-    }
-
-    // Verhoeff algorithm for Aadhaar validation
-    private verhoeffCheck(digits: string): boolean {
-        if (digits.length !== 12) return false;
-        if (!/^\d{12}$/.test(digits)) return false;
-
-        const d = [
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-            [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
-            [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
-            [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
-            [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
-            [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
-            [6, 5, 9, 8, 7, 1, 0, 4, 3, 2],
-            [7, 6, 5, 9, 8, 2, 1, 0, 4, 3],
-            [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
-            [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
-        ];
-
-        const p = [
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-            [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
-            [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
-            [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
-            [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
-            [5, 0, 9, 8, 7, 4, 3, 2, 1, 6],
-            [6, 0, 8, 7, 5, 2, 1, 3, 4, 9],
-            [7, 0, 5, 6, 8, 3, 4, 2, 9, 1],
-            [8, 0, 3, 4, 5, 9, 6, 1, 2, 7],
-            [9, 0, 2, 1, 3, 8, 7, 4, 6, 5],
-        ];
-
-        let checksum = 0;
-        const reversed = digits.split('').reverse().map(Number);
-
-        for (let i = 0; i < reversed.length - 1; i++) {
-            checksum = d[checksum][p[i % 8][reversed[i]]];
-        }
-
-        return checksum === reversed[reversed.length - 1];
-    }
-
-    // PAN validation
-    private validatePAN(pan: string): boolean {
-        if (!/^[A-Z]{5}\d{4}[A-Z]{1}$/.test(pan)) return false;
-
-        const chars = pan.split('');
-        // Third character indicates entity type
-        const entityTypes = ['C', 'P', 'H', 'F', 'C', 'T', 'A', 'J', 'G', 'L'];
-        if (!entityTypes.includes(chars[2])) return false;
-
-        return true;
-    }
-
-    // Luhn algorithm for credit cards
-    private luhnCheck(number: string): boolean {
-        if (number.length < 13 || number.length > 19) return false;
-
-        let sum = 0;
-        let isEven = false;
-
-        for (let i = number.length - 1; i >= 0; i--) {
-            let digit = parseInt(number[i], 10);
-
-            if (isEven) {
-                digit *= 2;
-                if (digit > 9) digit -= 9;
-            }
-
-            sum += digit;
-            isEven = !isEven;
-        }
-
-        return sum % 10 === 0;
-    }
-
-    /**
-     * A pattern match and a checksum-confirmed match are very different levels
-     * of certainty, so the score reflects which one this was.
-     */
-    private getConfidence(type: string, verified: boolean): number {
-        if (verified) {
-            const confirmed: Record<string, number> = {
-                AADHAAR: 0.98,
-                PAN: 0.95,
-                CREDIT_CARD: 0.97,
-            };
-            return confirmed[type] ?? 0.9;
-        }
-
-        const patternOnly: Record<string, number> = {
-            AADHAAR: 0.30,
-            PAN: 0.20,
-            CREDIT_CARD: 0.30,
-            IFSC: 0.80,
-            PHONE: 0.75,
-            EMAIL: 0.95,
-        };
-        return patternOnly[type] ?? 0.7;
-    }
-
-    private getElementSelector(element: Element): string {
-        if (element.id) return `#${element.id}`;
-        if (element.className && typeof element.className === 'string') {
-            const classes = element.className.trim().split(/\s+/).slice(0, 2).join('.');
-            return `${element.tagName.toLowerCase()}.${classes}`;
-        }
-        return element.tagName.toLowerCase();
-    }
-}
-
-// Types
-interface SanitizedDOMSnapshot {
-    url: string;
-    title: string;
-    timestamp: number;
-    accessibilityTree: ARIAElement[];
-    interactiveElements: InteractiveElement[];
-    detectedPII: DetectedPII[];
-    // Page geometry + scroll affordance (issue #59). The background forwards
-    // this to the popup, which forwards it to the planner so it knows whether
-    // the form continues below the fold.
-    context: import('../lib/dom').PageContext;
-}
-
-interface ARIAElement {
-    role: string;
-    name: string;
-    expanded?: boolean;
-    checked?: string;
-    required?: boolean;
-    disabled: boolean;
-    depth: number;
-}
-
-interface InteractiveElement {
-    id: number;
-    tag: string;
-    role: string;
-    label: string;
-    name: string;
-    rect: { x: number; y: number; width: number; height: number };
-    isPassword: boolean;
-}
-
-/**
- * A PII finding. There is deliberately no `value` field — the detector reads
- * the raw value to match and checksum it, then discards it.
- */
-interface DetectedPII {
-    type: string;
-    selector: string;
-    confidence: number;
-    redacted: boolean;
-    isVerified?: boolean;
-}
-
-type PIIType = 'AADHAAR' | 'PAN' | 'CREDIT_CARD' | 'PHONE' | 'EMAIL' | 'IFSC' | 'SSN' | 'PASSWORD_FIELD' | 'API_KEY';
+    browser.runtime.onMessage.addListener((message: any, sender, sendResponse) => {
+      if (sender.id !== browser.runtime.id || !message?.channel?.startsWith('saarthi:')) return;
+      if (message.channel === 'saarthi:observe') { try { sendResponse({ ok: true, ...capture(message.observationId) }); } catch { sendResponse({ ok: false, code: 'PAGE_SCAN_LIMIT' }); } return; }
+      if (message.channel === 'saarthi:act') { act(message.action, message.localValue, message.approved).then(sendResponse).catch(() => sendResponse({ ok: false, code: 'ACTION_FAILED' })); return true; }
+    });
+  },
+});

@@ -1,6 +1,5 @@
 # Dependencies
 node_modules/
-package-lock.json
 yarn.lock
 pnpm-lock.yaml
 bun.lockb
@@ -75,3 +74,16 @@ scripts/verify/local-model/
 shots/
 scripts/.florence-verify.png
 .issues/
+
+# Generated local runtime assets, private browser profiles and verification output
+public/runtime/
+public/models/
+artifacts/
+.test-profiles/
+playwright-report/
+test-results/
+
+# Local checkout of the third-party browser-agent reference repository.
+# Keep the source available on this machine without nesting its Git history
+# inside the Saarthi project repository.
+.research-dans-20260921/

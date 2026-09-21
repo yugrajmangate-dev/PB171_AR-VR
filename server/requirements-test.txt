@@ -1,0 +1,2 @@
+-r requirements-app.txt
+selenium==4.49.0

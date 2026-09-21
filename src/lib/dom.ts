@@ -194,7 +194,14 @@ export function extract(): ExtractedElement[] {
     registry.clear();
     stableIdRegistry.clear();
 
-    const nodes = Array.from(document.querySelectorAll(SELECTORS));
+    const collect = (root: Document | ShadowRoot): Element[] => {
+        const found = Array.from(root.querySelectorAll(SELECTORS));
+        for (const element of root.querySelectorAll('*')) {
+            if (element.shadowRoot) found.push(...collect(element.shadowRoot));
+        }
+        return found;
+    };
+    const nodes = collect(document);
     const results: ExtractedElement[] = [];
     let nextId = 1;
 
@@ -240,8 +247,11 @@ export function extract(): ExtractedElement[] {
     }
 
     const elapsed = performance.now() - started;
-    if (elapsed > 10) {
-        console.warn(`[dom] extraction took ${elapsed.toFixed(1)}ms (budget: 10ms)`);
+    if (elapsed > 50) {
+        // This is performance telemetry, not a task failure. Keep it out of
+        // Chrome's extension error panel; it is useful when debugging a slow
+        // page without alarming users during normal runs.
+        console.debug(`[dom] extraction took ${elapsed.toFixed(1)}ms (budget: 50ms)`);
     }
 
     return results;

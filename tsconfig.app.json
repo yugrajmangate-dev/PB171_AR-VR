@@ -1,0 +1,5 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": { "target": "ES2022", "strict": true, "noUnusedLocals": false, "noUnusedParameters": false, "skipLibCheck": true, "types": ["vite/client", "node"], "jsx": "react-jsx", "noEmit": true },
+  "include": [".wxt/types/paths.d.ts", "src/agent", "src/entrypoints", "src/ui", "src/lib/dom.ts", "src/lib/actions.ts", "src/lib/agentCursor.ts"]
+}

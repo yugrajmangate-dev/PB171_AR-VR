@@ -1,0 +1,544 @@
+{
+  "payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "protocolVersion": {
+        "type": "string",
+        "const": "1.0"
+      },
+      "requestId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      },
+      "taskId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      },
+      "observationId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      },
+      "goal": {
+        "type": "string",
+        "maxLength": 4000
+      },
+      "completionRule": {
+        "type": "string",
+        "enum": [
+          "prepare",
+          "submit",
+          "answer",
+          "custom"
+        ]
+      },
+      "expectedText": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "pageRef": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      },
+      "elements": {
+        "maxItems": 200,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "frameRef": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "role": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "kind": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "bounds": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "items": false,
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "filled": {
+              "type": "boolean"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "valid": {
+              "type": "boolean"
+            },
+            "checked": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "sensitive": {
+              "type": "boolean"
+            },
+            "secretKind": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "consequential": {
+              "type": "boolean"
+            },
+            "options": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "selected": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "label",
+                  "selected"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "linkRef": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": [
+            "ref",
+            "frameRef",
+            "role",
+            "label",
+            "kind",
+            "bounds",
+            "enabled",
+            "filled",
+            "required",
+            "valid",
+            "checked",
+            "sensitive",
+            "consequential",
+            "options"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "text": {
+        "maxItems": 80,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "ref",
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "secrets": {
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "kind": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "ref",
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tabs": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "current": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ref",
+            "current"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "workflow": {
+        "type": "object",
+        "properties": {
+          "current": { "type": "integer", "minimum": 0, "maximum": 50 },
+          "steps": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "maxLength": 100 },
+                "app": { "type": "string", "enum": ["gmail", "chatgpt", "whatsapp", "generic"] },
+                "label": { "type": "string", "maxLength": 600 },
+                "complete": { "type": "boolean" }
+              },
+              "required": ["id", "app", "label", "complete"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["current", "steps"],
+        "additionalProperties": false
+      },
+      "scroll": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "moreBelow": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "moreBelow"
+        ],
+        "additionalProperties": false
+      },
+      "history": {
+        "maxItems": 30,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "CLICK",
+                "TYPE",
+                "FILL_SECRET",
+                "SELECT",
+                "SCROLL",
+                "KEY",
+                "WAIT",
+                "NAVIGATE",
+                "BACK",
+                "FORWARD",
+                "OPEN_TAB",
+                "OPEN_APP",
+                "SWITCH_TAB",
+                "SUBMIT",
+                "UPLOAD"
+              ]
+            },
+            "target": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "changed",
+                "unchanged",
+                "uncertain",
+                "failed"
+              ]
+            },
+            "code": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "type",
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "findings": {
+        "type": "object",
+        "properties": {
+          "masked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "localNer": {
+            "type": "boolean"
+          },
+          "localVision": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "masked",
+          "localNer",
+          "localVision"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "protocolVersion",
+      "requestId",
+      "taskId",
+      "observationId",
+      "goal",
+      "completionRule",
+      "expectedText",
+      "pageRef",
+      "elements",
+      "text",
+      "secrets",
+      "tabs",
+      "scroll",
+      "history",
+      "findings"
+    ],
+    "additionalProperties": false
+  },
+  "decision": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "protocolVersion": {
+        "type": "string",
+        "const": "1.0"
+      },
+      "requestId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      },
+      "taskId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      },
+      "observationId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      },
+      "decision": {
+        "type": "string",
+        "enum": [
+          "ACTION",
+          "NEEDS_USER",
+          "DONE_PROPOSED"
+        ]
+      },
+      "action": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "observationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CLICK",
+              "TYPE",
+              "FILL_SECRET",
+              "SELECT",
+              "SCROLL",
+              "KEY",
+              "WAIT",
+              "NAVIGATE",
+              "BACK",
+              "FORWARD",
+              "OPEN_TAB",
+              "SWITCH_TAB",
+              "SUBMIT",
+              "UPLOAD"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "secretRef": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "Enter",
+              "Tab",
+              "Escape",
+              "ArrowDown",
+              "ArrowUp",
+              "ArrowLeft",
+              "ArrowRight",
+              "Home",
+              "End"
+            ]
+          },
+          "waitMs": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 3000
+          },
+          "pageRef": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+              "tabRef": {
+            "type": "string",
+            "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "app": { "type": "string", "enum": ["gmail", "chatgpt", "whatsapp"] },
+              "purpose": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "id",
+          "observationId",
+          "type",
+          "purpose"
+        ],
+        "additionalProperties": false
+      },
+      "message": {
+        "type": "string",
+        "maxLength": 2000
+      },
+      "evidenceRefs": {
+        "default": [],
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "workflowStepComplete": { "type": "boolean" },
+      "workflowNextApp": { "type": "string", "enum": ["gmail", "chatgpt", "whatsapp"] }
+      },
+    "required": [
+      "protocolVersion",
+      "requestId",
+      "taskId",
+      "observationId",
+      "decision",
+      "message",
+      "evidenceRefs"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,7 @@
+.label-action-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.label-action-row label { margin-bottom: 8px; }
+.voice-command-control { display: flex; align-items: center; gap: 8px; }
+.voice-command-button { padding: 5px 9px; font-size: 10px; white-space: nowrap; }
+.voice-command-button.listening { color: #fff; background: #a14c42; border-color: #a14c42; }
+.voice-command-message { font-size: 10px; color: #a14c42; }
+.voice-privacy-note { margin-top: 5px; }
