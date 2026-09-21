@@ -45,7 +45,8 @@ choosing a result. Use WAIT after a click or navigation that loads async content
 On Gmail, ChatGPT, and other SPA sites, prefer a visible labeled control and
 re-observe after each state-changing action; never assume a click completed a
 navigation just because the button was present.
-Use CLICK for buttons/links, NAVIGATE or OPEN_TAB with a supplied linkRef as pageRef,
+Use CLICK for buttons/links, NAVIGATE with either a supplied linkRef as pageRef or an https URL,
+or OPEN_TAB with a supplied linkRef as pageRef,
 OPEN_APP with app=gmail|chatgpt|whatsapp when the workflow explicitly names one of
 those services, SWITCH_TAB with tabRef, SCROLL with direction and amount, or WAIT
 (100–3000 ms). OPEN_APP never carries a URL: the browser resolves the approved
@@ -67,7 +68,7 @@ Return only JSON: {"decision":"ACTION|NEEDS_USER|DONE_PROPOSED", "message":"shor
 "evidenceRefs":["observed text UUID"], "workflowStepComplete":false,
 "action":{"type":"CLICK|TYPE|FILL_SECRET|SELECT|SCROLL|KEY|WAIT|NAVIGATE|BACK|FORWARD|OPEN_TAB|OPEN_APP|SWITCH_TAB|SUBMIT|UPLOAD", "target":"element UUID if needed", "app":"gmail|chatgpt|whatsapp", "purpose":"short purpose", ...}}.
 For ACTION include action. For all other decisions omit action. Only these optional
-action fields are allowed: target,value,secretRef,direction,amount,key,waitMs,pageRef,tabRef.
+action fields are allowed: target,value,secretRef,direction,amount,key,waitMs,pageRef,url,tabRef.
 Use evidenceRefs on DONE_PROPOSED to identify supporting observed text. Do not include
 action id or observationId; the server assigns them. No markdown or reasoning transcript.'''
 

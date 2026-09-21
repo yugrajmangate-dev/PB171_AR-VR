@@ -12,7 +12,7 @@ export const ActionSchema = z.object({
   amount: z.number().int().min(0).max(2000).optional(),
   key: z.enum(['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']).optional(),
   waitMs: z.number().int().min(100).max(3000).optional(),
-  pageRef: id.optional(), tabRef: id.optional(),
+  pageRef: id.optional(), url: z.string().url().refine(value => /^https:\/\//i.test(value), 'NAVIGATE URLs must use HTTPS.').optional(), tabRef: id.optional(),
   app: z.enum(['gmail', 'chatgpt', 'whatsapp']).optional(),
   purpose: shortText,
 }).strict();

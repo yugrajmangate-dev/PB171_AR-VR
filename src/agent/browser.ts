@@ -107,6 +107,7 @@ export async function observe(task: TaskRecord, config: Settings): Promise<Obser
   return observation;
 }
 export function actionUrl(action: AgentAction, observation: Observation): string | undefined {
+  if (action.type === 'NAVIGATE' && action.url) return action.url;
   if (action.type === 'CLICK') return observation.elements.find(e => e.ref === action.target)?.linkUrl;
   return observation.elements.find(e => e.linkRef === action.pageRef)?.linkUrl;
 }

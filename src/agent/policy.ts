@@ -28,7 +28,8 @@ export function validateAction(action: AgentAction, observation: Observation, ta
   if (action.type === 'TYPE' && target?.sensitive) throw new Error('USE_SCOPED_SECRET');
   if (action.type === 'FILL_SECRET' && (!target?.secretKind || !action.secretRef)) throw new Error('SECRET_SCOPE_MISMATCH');
   if (action.type === 'SELECT' && !target?.options.some(o => o.ref === action.value)) throw new Error('UNKNOWN_OPTION');
-  if (['NAVIGATE', 'OPEN_TAB'].includes(action.type) && !observation.elements.some(e => e.linkRef === action.pageRef)) throw new Error('UNKNOWN_PAGE_REFERENCE');
+  if (action.type === 'NAVIGATE' && !action.url && !observation.elements.some(e => e.linkRef === action.pageRef)) throw new Error('UNKNOWN_PAGE_REFERENCE');
+  if (action.type === 'OPEN_TAB' && !observation.elements.some(e => e.linkRef === action.pageRef)) throw new Error('UNKNOWN_PAGE_REFERENCE');
   if (action.type === 'SWITCH_TAB' && !task.tabs[action.tabRef || '']) throw new Error('UNKNOWN_TAB_REFERENCE');
   if (action.type === 'OPEN_APP') {
     if (!action.app || !appDefinition(action.app)) throw new Error('UNKNOWN_APP');

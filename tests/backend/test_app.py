@@ -66,6 +66,18 @@ def test_hallucinated_target_is_rejected(client, monkeypatch):
     assert response.status_code == 422
     assert response.json()['error']['code'] == 'UNKNOWN_TARGET'
 
+def test_navigate_accepts_a_https_url_without_an_observed_link(client, monkeypatch):
+    provider(monkeypatch, {'decision': 'ACTION', 'message': 'Open the requested page.', 'evidenceRefs': [], 'action': {'type': 'NAVIGATE', 'url': 'https://www.isro.gov.in/', 'purpose': 'Open ISRO'}})
+    response = client.post('/v1/plan', json=payload())
+    assert response.status_code == 200
+    assert response.json()['action']['url'] == 'https://www.isro.gov.in/'
+
+def test_navigate_rejects_non_https_urls(client, monkeypatch):
+    provider(monkeypatch, {'decision': 'ACTION', 'message': 'Open the requested page.', 'evidenceRefs': [], 'action': {'type': 'NAVIGATE', 'url': 'http://example.test/', 'purpose': 'Open page'}})
+    response = client.post('/v1/plan', json=payload())
+    assert response.status_code == 422
+    assert response.json()['error']['code'] == 'SCHEMA_VIOLATION'
+
 def test_arbitrary_code_is_rejected(client, monkeypatch):
     provider(monkeypatch, {'decision': 'ACTION', 'message': '', 'evidenceRefs': [], 'action': {'type': 'WAIT', 'purpose': 'Wait', 'script': 'fetch("https://attacker.invalid")'}})
     response = client.post('/v1/plan', json=payload())
