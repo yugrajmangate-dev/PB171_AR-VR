@@ -32,11 +32,44 @@ function safeYoutubeRecovery(task: TaskRecord, observation: Observation) {
   return { decision: 'ACTION' as const, message: 'Continuing with the first matching YouTube result after a temporary planner limit.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'CLICK' as const, target: target.ref, purpose: 'Open a matching YouTube video.' } };
 }
 
+function youtubeQueryFromGoal(goal: string): string | undefined {
+  const text = goal.replace(/\[PRIVATE_[A-Z0-9_]+\]/gi, ' ').replace(/\s+/g, ' ').trim();
+  const patterns = [
+    /\b(?:open|play|watch)\s+(?:a\s+|the\s+)?(?:youtube\s+)?(.+?)(?=\s+video\b|\s+on\s+youtube\b|[.!?]|$)/i,
+    /\b(?:video|song)\s+(?:of|called|named|titled|for)\s+(.+?)(?=\s+(?:and\s+)?(?:play|watch|open)\b|[.!?]|$)/i,
+  ];
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    const query = match?.[1]?.trim().replace(/\s+/g, ' ');
+    if (query && query.length >= 2 && query.length <= 160 && !/^(?:on|in|to|the)$/i.test(query)) return query;
+  }
+  return undefined;
+}
+
+function safeYoutubeSearchRecovery(task: TaskRecord, observation: Observation) {
+  if (!/youtube\.com/i.test(observation.url) || /\/results\b/i.test(observation.url)) return undefined;
+  const query = youtubeQueryFromGoal(task.goal);
+  if (!query) return undefined;
+  const target = observation.elements.find(element => ['textbox', 'combobox'].includes(element.role) && /\b(?:search|query|find)\b/i.test(`${element.label} ${element.kind}`))
+    || observation.elements.find(element => ['textbox', 'combobox'].includes(element.role));
+  if (!target) return undefined;
+  if (target.rawValue.trim().toLocaleLowerCase() === query.toLocaleLowerCase()) {
+    return { decision: 'ACTION' as const, message: 'Submitting the requested YouTube search locally.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'KEY' as const, target: target.ref, key: 'Enter' as const, purpose: 'Submit the requested YouTube search.' } };
+  }
+  return { decision: 'ACTION' as const, message: 'Entering the requested YouTube search locally.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'TYPE' as const, target: target.ref, value: query, purpose: 'Enter the requested YouTube search.' } };
+}
+
 function safeYoutubeCompletion(task: TaskRecord, observation: Observation) {
   if (!/youtube\.com/i.test(observation.url) || !/\/watch\b/i.test(observation.url)) return undefined;
   if (!/(?:\bplay\b|\bwatch\b|\bvideo\b|\bsong\b)/i.test(task.goal)) return undefined;
   const changed = task.journal.some(entry => entry.phase === 'observed' && ['changed', 'verified'].includes(entry.result || ''));
   if (!changed) return undefined;
+  const query = youtubeQueryFromGoal(task.goal);
+  if (query) {
+    const words = query.toLocaleLowerCase().split(/\s+/).filter(word => word.length >= 3);
+    const visible = observation.text.map(item => item.text).join(' ').toLocaleLowerCase();
+    if (words.length && !words.every(word => visible.includes(word))) return undefined;
+  }
   return { decision: 'DONE_PROPOSED' as const, message: 'The requested YouTube video is open.', evidenceRefs: observation.text.slice(0, 5).map(item => item.ref), workflowStepComplete: false };
 }
 
@@ -258,7 +291,7 @@ export class Controller {
         // tasks still use the full protected planning pipeline.
         let decision;
         const fastCompletion = !task.approval ? (safeYoutubeCompletion(task, current) || safeGoogleCompletion(task, current)) : undefined;
-        const fastRecovery = !fastCompletion && !task.approval ? (safeYoutubeRecovery(task, current) || safeGoogleSearchRecovery(task, current)) : undefined;
+        const fastRecovery = !fastCompletion && !task.approval ? (safeYoutubeRecovery(task, current) || safeYoutubeSearchRecovery(task, current) || safeGoogleSearchRecovery(task, current)) : undefined;
         if (fastCompletion) {
           decision = fastCompletion;
           task.checklist[0]!.complete = true;
@@ -285,7 +318,7 @@ export class Controller {
             if (task.approval) { delete task.approval; delete task.pending; this.event('approval', 'Page changed; previous approval discarded.'); }
             try { decision = await this.plan(payload, config); }
             catch (error) {
-              const recovery = error instanceof Error && ['RATE_LIMITED', 'INVALID_MODEL_OUTPUT', 'MODEL_UNAVAILABLE'].includes(error.message) ? (safeYoutubeRecovery(task, current) || safeGoogleSearchRecovery(task, current)) : undefined;
+              const recovery = error instanceof Error && ['RATE_LIMITED', 'INVALID_MODEL_OUTPUT', 'MODEL_UNAVAILABLE'].includes(error.message) ? (safeYoutubeRecovery(task, current) || safeYoutubeSearchRecovery(task, current) || safeGoogleSearchRecovery(task, current)) : undefined;
               if (!recovery) throw error;
               decision = recovery;
               this.event('recovery', 'Used a local YouTube result fallback after the planner was unavailable.');
