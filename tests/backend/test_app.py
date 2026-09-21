@@ -127,7 +127,7 @@ def test_primary_failure_uses_local_fallback(client, monkeypatch):
     assert response.status_code == 200
     assert calls == ['hosted-model', 'llama3.2:latest']
 
-def test_public_youtube_search_recovers_from_model_secret_misclassification(client, monkeypatch):
+def test_public_youtube_search_does_not_override_the_planner_action(client, monkeypatch):
     target = str(uuid4())
     answer = {'decision': 'NEEDS_USER', 'message': 'The requested search phrase is private and no matching secret reference was supplied, so it cannot be typed or inferred.', 'evidenceRefs': []}
     provider(monkeypatch, answer)
@@ -144,7 +144,5 @@ def test_public_youtube_search_recovers_from_model_secret_misclassification(clie
     response = client.post('/v1/plan', json=request)
     assert response.status_code == 200
     body = response.json()
-    assert body['decision'] == 'ACTION'
-    assert body['action']['type'] == 'KEY'
-    assert body['action']['target'] == target
-    assert body['action']['key'] == 'Enter'
+    assert body['decision'] == 'NEEDS_USER'
+    assert 'action' not in body

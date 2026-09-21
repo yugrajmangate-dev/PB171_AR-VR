@@ -149,57 +149,6 @@ def first_json_object(raw: str) -> str | None:
                 return raw[start:index + 1]
     return None
 
-def exact_intent_phrase(goal: str) -> str | None:
-    """Return a safe quoted search phrase from an explicit media/search goal."""
-    if not re.search(r'\b(?:search|find|look\s+up|query|exact\s+phrase|watch|play|video|song)\b', goal, re.I):
-        return None
-    for match in re.finditer(r'''(["'])([^"'\n]{2,120})\1''', goal):
-        phrase = match.group(2).strip()
-        if phrase and '[PRIVATE_' not in phrase:
-            return phrase
-    patterns = [
-        r'\b(?:search|find|look\s+up)\s+(?:(?:on\s+)?youtube\s+)?(?:for\s+|about\s+|the\s+)?(.+?)(?=\s+(?:and\s+(?:play|watch|open)|then)\b|[.!?]|$)',
-        r'\b(?:play|watch)\s+(?:a\s+|the\s+)?(?:youtube\s+)?(?:video|song)\s+(?:of\s+|about\s+|called\s+|titled\s+|for\s+)?(.+?)(?=\s+(?:and\s+(?:then|play|watch)|then|video)\b|[.!?]|$)',
-        r'\b(?:open|play|watch)\b.*?\b(?:name|named|called|titled|of|about|for)\s+(.+?)(?=\s+(?:and\s+(?:then|play|watch|open)|then)\b|[.!?]|$)',
-    ]
-    for pattern in patterns:
-        match = re.search(pattern, goal, re.I)
-        if match:
-            phrase = match.group(1).strip()
-            if len(phrase) >= 2 and '[PRIVATE_' not in phrase:
-                return phrase
-    return None
-
-def youtube_search_recovery(payload: dict, parsed: dict) -> dict | None:
-    """Recover a public YouTube search when a model mistakes it for a secret.
-
-    Search text is a user instruction, not a credential. A hosted model can
-    nevertheless answer NEEDS_USER after seeing redacted suggestion text. If
-    the sanitized goal still contains the explicit phrase, continue locally:
-    type it into the visible search field or submit that already-filled field.
-    """
-    if parsed.get('decision') != 'NEEDS_USER':
-        return None
-    goal = str(payload.get('goal') or '')
-    if not re.search(r'youtube', goal, re.I) or not re.search(r'\b(?:search|find|watch|play|video)\b', goal, re.I):
-        return None
-    if not re.search(r'(?:private|secret|sensitive|cannot be typed|no matching secret)', str(parsed.get('message') or ''), re.I):
-        return None
-    phrase = exact_intent_phrase(goal)
-    if not phrase:
-        return None
-    candidates = []
-    for element in payload.get('elements') or []:
-        label = ' '.join(str(element.get(key) or '') for key in ('label', 'role', 'kind'))
-        if element.get('role') in {'textbox', 'combobox'} and re.search(r'\b(?:search|query|find)\b', label, re.I):
-            candidates.append(element)
-    target = next((item for item in candidates if not item.get('filled')), None) or (candidates[0] if candidates else None)
-    if not target:
-        return None
-    if target.get('filled'):
-        return {'type': 'KEY', 'target': target['ref'], 'key': 'Enter', 'purpose': 'Submit the explicit YouTube search phrase.'}
-    return {'type': 'TYPE', 'target': target['ref'], 'value': phrase, 'purpose': 'Enter the explicit YouTube search phrase.'}
-
 @app.middleware('http')
 async def boundaries(request: Request, call_next):
     origin = request.headers.get('origin', '')
@@ -288,9 +237,6 @@ async def plan(request: Request):
             if unknown_keys:
                 logger.info('planner_normalized code=UNKNOWN_KEYS dropped=%s raw=%r', sorted(unknown_keys), sanitize_model_log(raw))
                 parsed = {key: value for key, value in parsed.items() if key in allowed_keys}
-            recovered = youtube_search_recovery(payload, parsed)
-            if recovered:
-                parsed = {'decision': 'ACTION', 'message': 'Continuing the explicit public search phrase.', 'evidenceRefs': [], 'action': recovered}
             # Read-only answer tasks have no controls to operate. Small local
             # models may answer with NEEDS_USER or attach a stray TYPE/WAIT
             # action, so normalize every such response to a clean completion
@@ -306,15 +252,6 @@ async def plan(request: Request):
                 action = parsed.get('action')
                 if not isinstance(action, dict) or 'id' in action or 'observationId' in action:
                     last_error = log_model_rejection('SCHEMA_VIOLATION', raw); continue
-                # A model may still substitute a generic phrase after the
-                # intent has been sanitized. When it is targeting a visible
-                # search field, enforce the user's quoted phrase verbatim.
-                phrase = exact_intent_phrase(payload['goal'])
-                if phrase and action.get('type') == 'TYPE' and action.get('target'):
-                    target = next((element for element in payload['elements'] if element['ref'] == action['target']), None)
-                    target_text = ' '.join(str(target.get(key, '')) for key in ('label', 'role', 'kind')) if target else ''
-                    if re.search(r'\b(?:search|query|find)\b', target_text, re.I):
-                        action = {**action, 'value': phrase}
                 result['action'] = {**action, 'id': str(uuid4()), 'observationId': payload['observationId']}
             elif 'action' in parsed:
                 last_error = log_model_rejection('SCHEMA_VIOLATION', raw); continue

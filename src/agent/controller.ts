@@ -4,7 +4,7 @@ import { DecisionSchema, ref, type TaskRecord, type Observation, type SanitizedP
 import { loadTask, saveTask, settings } from './storage';
 import { actionUrl, compute, executeAction, observe } from './browser';
 import { confirmationEvidence, requiresConsent, validateAction, verifyCompletion } from './policy';
-import { appDefinition, currentWorkflowStep, detectWorkflow, hasWorkflowEvidence, markCurrentStepComplete, nextWorkflowStep, parseRequestedDestination, REQUESTED_DESTINATIONS, workflowComplete } from './workflow';
+import { currentWorkflowStep, definitionForWorkflowStep, detectWorkflow, hasWorkflowEvidence, markCurrentStepComplete, nextWorkflowStep, parseRequestedDestination, REQUESTED_DESTINATIONS, workflowComplete } from './workflow';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -20,85 +20,53 @@ function actionSettleMs(action: { type: string }, result: { code?: string } | un
   return 450;
 }
 
-function safeYoutubeRecovery(task: TaskRecord, observation: Observation) {
-  if (!/youtube\.com/i.test(observation.url) || !/\/results\b/i.test(observation.url)) return undefined;
-  if (!/(?:\bplay\b|\bwatch\b|\bvideo\b)/i.test(task.goal)) return undefined;
-  const candidates = observation.elements.filter(element => {
-    const label = element.label || '';
-    return element.linkUrl?.includes('/watch') && !/sponsored|advert|premium/i.test(label) && /tom|jerry/i.test(label);
-  });
-  const target = candidates[0] || observation.elements.find(element => element.linkUrl?.includes('/watch') && !/sponsored|advert|premium/i.test(element.label || ''));
+function safeYoutubeLikeRecovery(task: TaskRecord, observation: Observation) {
+  if (!/youtube\.com/i.test(observation.url) || !/\/watch\b/i.test(observation.url) || !/\blike\b/i.test(task.goal)) return undefined;
+  if (observation.elements.some(element => /^unlike\b/i.test(element.label.trim()))) return undefined;
+  const like = observation.elements.find(element => element.role === 'button' && /^like\b/i.test(element.label.trim()));
+  if (!like) return undefined;
+  return { decision: 'ACTION' as const, message: 'Liking the requested YouTube video.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'CLICK' as const, target: like.ref, purpose: 'Like the requested video.' } };
+}
+
+/** Close ordinary, non-consequential overlays before the first planner round.
+ * This handles welcome and security marketing banners without allowing the
+ * agent to accept permissions, log in, submit, or dismiss destructive dialogs.
+ */
+function safeDismissibleOverlay(observation: Observation) {
+  const target = observation.elements.find(element => element.role === 'button' && !element.consequential
+    && /^(?:close|dismiss|cancel|not now|no thanks|skip|×)$/i.test((element.label || '').trim()));
   if (!target) return undefined;
-  return { decision: 'ACTION' as const, message: 'Continuing with the first matching YouTube result after a temporary planner limit.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'CLICK' as const, target: target.ref, purpose: 'Open a matching YouTube video.' } };
+  return { decision: 'ACTION' as const, message: 'Closing a non-essential page overlay.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'CLICK' as const, target: target.ref, purpose: 'Close a non-essential page overlay.' } };
 }
 
-function youtubeQueryFromGoal(goal: string): string | undefined {
-  const text = goal.replace(/\[PRIVATE_[A-Z0-9_]+\]/gi, ' ').replace(/\s+/g, ' ').trim();
-  const patterns = [
-    /\b(?:open|play|watch)\s+(?:a\s+|the\s+)?(?:youtube\s+)?(.+?)(?=\s+video\b|\s+on\s+youtube\b|[.!?]|$)/i,
-    /\b(?:video|song)\s+(?:of|called|named|titled|for)\s+(.+?)(?=\s+(?:and\s+)?(?:play|watch|open)\b|[.!?]|$)/i,
-  ];
-  for (const pattern of patterns) {
-    const match = pattern.exec(text);
-    const query = match?.[1]?.trim().replace(/\s+/g, ' ');
-    if (query && query.length >= 2 && query.length <= 160 && !/^(?:on|in|to|the)$/i.test(query)) return query;
-  }
-  return undefined;
-}
-
-function safeYoutubeSearchRecovery(task: TaskRecord, observation: Observation) {
-  if (!/youtube\.com/i.test(observation.url) || /\/results\b/i.test(observation.url)) return undefined;
-  const query = youtubeQueryFromGoal(task.goal);
-  if (!query) return undefined;
-  const target = observation.elements.find(element => ['textbox', 'combobox'].includes(element.role) && /\b(?:search|query|find)\b/i.test(`${element.label} ${element.kind}`))
-    || observation.elements.find(element => ['textbox', 'combobox'].includes(element.role));
-  if (!target) return undefined;
-  if (target.rawValue.trim().toLocaleLowerCase() === query.toLocaleLowerCase()) {
-    return { decision: 'ACTION' as const, message: 'Submitting the requested YouTube search locally.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'KEY' as const, target: target.ref, key: 'Enter' as const, purpose: 'Submit the requested YouTube search.' } };
-  }
-  return { decision: 'ACTION' as const, message: 'Entering the requested YouTube search locally.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'TYPE' as const, target: target.ref, value: query, purpose: 'Enter the requested YouTube search.' } };
-}
-
-function safeYoutubeCompletion(task: TaskRecord, observation: Observation) {
-  if (!/youtube\.com/i.test(observation.url) || !/\/watch\b/i.test(observation.url)) return undefined;
-  if (!/(?:\bplay\b|\bwatch\b|\bvideo\b|\bsong\b)/i.test(task.goal)) return undefined;
-  const changed = task.journal.some(entry => entry.phase === 'observed' && ['changed', 'verified'].includes(entry.result || ''));
-  if (!changed) return undefined;
-  const query = youtubeQueryFromGoal(task.goal);
-  if (query) {
-    const words = query.toLocaleLowerCase().split(/\s+/).filter(word => word.length >= 3);
-    const visible = observation.text.map(item => item.text).join(' ').toLocaleLowerCase();
-    if (words.length && !words.every(word => visible.includes(word))) return undefined;
-  }
-  return { decision: 'DONE_PROPOSED' as const, message: 'The requested YouTube video is open.', evidenceRefs: observation.text.slice(0, 5).map(item => item.ref), workflowStepComplete: false };
-}
-
-function searchQueryFromGoal(goal: string): string | undefined {
-  const text = goal.replace(/\[PRIVATE_[A-Z0-9_]+\]/gi, ' ').replace(/\s+/g, ' ').trim();
-  const match = text.match(/\b(?:search|look\s+up|find)\b(?:\s+(?:(?:on|in)\s+)?(?:google(?:\.com)?|the\s+web))?\s+(?:for\s+)?(.+?)(?=$|[.!?]|\s+(?:then|and\s+then|after\s+that)\b)/i);
-  const query = match?.[1]?.trim().replace(/\s+/g, ' ');
-  return query && query.length >= 2 && query.length <= 200 ? query : undefined;
-}
-
-function safeGoogleSearchRecovery(task: TaskRecord, observation: Observation) {
-  if (!/google\.com/i.test(observation.url) || /\/search\b/i.test(observation.url)) return undefined;
-  const query = searchQueryFromGoal(task.goal);
-  if (!query) return undefined;
-  const target = observation.elements.find(element => ['textbox', 'combobox'].includes(element.role) && /\b(?:search|query|find)\b/i.test(`${element.label} ${element.kind}`))
-    || observation.elements.find(element => ['textbox', 'combobox'].includes(element.role));
-  if (!target) return undefined;
-  if (target.rawValue.trim().toLocaleLowerCase() === query.toLocaleLowerCase()) {
-    return { decision: 'ACTION' as const, message: 'Submitting the Google search locally.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'KEY' as const, target: target.ref, key: 'Enter' as const, purpose: 'Submit the requested Google search.' } };
-  }
-  return { decision: 'ACTION' as const, message: 'Entering the requested Google search locally.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'TYPE' as const, target: target.ref, value: query, purpose: 'Enter the requested Google search.' } };
-}
-
-function safeGoogleCompletion(task: TaskRecord, observation: Observation) {
-  if (!/google\.com/i.test(observation.url) || !/\/search\b/i.test(observation.url)) return undefined;
-  if (!searchQueryFromGoal(task.goal)) return undefined;
-  const changed = task.journal.some(entry => entry.phase === 'observed' && ['changed', 'verified'].includes(entry.result || ''));
-  if (!changed) return undefined;
-  return { decision: 'DONE_PROPOSED' as const, message: 'The requested Google search results are open.', evidenceRefs: observation.text.slice(0, 8).map(item => item.ref), workflowStepComplete: false };
+/**
+ * Fill a profile-backed form field without relying on a model to translate a
+ * label into a secret reference.  This is deliberately narrow: it runs only
+ * for an explicit form-fill request, only into a visible field whose semantic
+ * label identifies an allowed profile kind, and only with a vault value
+ * already scoped to that exact page origin.  It never submits a form.
+ */
+function safeProfileFormRecovery(task: TaskRecord, observation: Observation, vault: SecretVault) {
+  if (!/\bfill(?:\s+out)?\s+(?:the\s+|this\s+)?(?:form|application|fields?)\b/i.test(task.goal)) return undefined;
+  const allowedKinds = new Set(['name', 'email', 'phone', 'address', 'aadhaar', 'pan']);
+  const target = observation.elements.find(element =>
+    ['textbox', 'combobox'].includes(element.role)
+    && !element.filled
+    && Boolean(element.secretKind && allowedKinds.has(element.secretKind))
+  );
+  if (!target?.secretKind) return undefined;
+  const secret = vault.secrets.find(item => item.fillable && item.origin === target.origin && item.kind === target.secretKind);
+  if (!secret) return undefined;
+  return {
+    decision: 'ACTION' as const,
+    message: `Filling the requested ${target.secretKind} field from the local profile.`,
+    evidenceRefs: [],
+    action: {
+      id: ref(), observationId: observation.id, type: 'FILL_SECRET' as const,
+      target: target.ref, secretRef: secret.ref,
+      purpose: `Fill the requested ${target.secretKind} field from the local profile.`
+    }
+  };
 }
 export class Controller {
   task?: TaskRecord; vault = new SecretVault(); private running = false; private stopped = false; private abort?: AbortController;
@@ -108,8 +76,14 @@ export class Controller {
     try { const session = await browser.storage.session.get('vault'); const stored = session.vault as { taskId: string; secrets: import('./privacy').Secret[] } | undefined; if (stored && stored.taskId === this.task?.id) this.vault = new SecretVault(stored.secrets); } catch {}
     if (this.task?.status === 'running') {
       const pending = this.task.journal.at(-1);
-      this.task.status = 'paused'; this.task.message = pending?.phase === 'intent' && pending.consequential ? 'Interrupted during an action. Resume to inspect the result; it will not be repeated automatically.' : 'Progress saved. Resume to continue after the browser interruption.';
+      // MV3 service workers may be reclaimed mid-run. Keep the durable
+      // checkpoint active and continue from a fresh observation. A pending
+      // consequential action is never repeated: the run will inspect it and
+      // ask the user if its outcome cannot be verified.
+      this.task.message = pending?.phase === 'intent' && pending.consequential ? 'Recovering safely after an interrupted action.' : 'Recovering saved task progress.';
+      this.event('recovery', 'Resuming from the durable task checkpoint.');
       await this.persist();
+      queueMicrotask(() => this.launch());
     }
   }
   private async persist() {
@@ -117,7 +91,10 @@ export class Controller {
     this.task.updatedAt = Date.now();
     await saveTask(this.task);
     try { await browser.storage.session.set({ vault: { taskId: this.task.id, secrets: this.vault.secrets } }); } catch { /* no disk fallback for private values */ }
+    // UI pages receive the broadcast; only the active task tab receives the
+    // page overlay signal.
     await browser.runtime.sendMessage({ channel: 'saarthi:progress', task: this.task }).catch(() => {});
+    await browser.tabs.sendMessage(this.task.tabId, { channel: 'saarthi:page-progress', task: this.task }).catch(() => {});
   }
   private event(kind: string, detail: string, durationMs?: number) {
     this.task!.events.push({ time: Date.now(), kind, detail, ...(durationMs === undefined ? {} : { durationMs }) });
@@ -229,7 +206,7 @@ export class Controller {
   private async ensureWorkflowLocation(task: TaskRecord): Promise<boolean> {
     const step = currentWorkflowStep(task);
     if (!step || !task.workflow?.enabled) return false;
-    const desired = appDefinition(step.app);
+    const desired = definitionForWorkflowStep(step);
     if (!desired) return false;
     const currentTab = await browser.tabs.get(task.tabId).catch(() => undefined);
     let currentOrigin = '';
@@ -299,13 +276,9 @@ export class Controller {
             await this.persist(); break;
           }
         }
-        // A public YouTube result can be selected from the local accessibility
-        // snapshot before privacy NER or a planner request. This keeps the
-        // common search-and-play path responsive while all form and cross-site
-        // tasks still use the full protected planning pipeline.
         let decision;
-        const fastCompletion = !task.approval ? (safeYoutubeCompletion(task, current) || safeGoogleCompletion(task, current)) : undefined;
-        const fastRecovery = !fastCompletion && !task.approval ? (safeYoutubeRecovery(task, current) || safeYoutubeSearchRecovery(task, current) || safeGoogleSearchRecovery(task, current)) : undefined;
+        const fastCompletion = undefined;
+        const fastRecovery = !task.approval ? (safeDismissibleOverlay(current) || safeProfileFormRecovery(task, current, this.vault) || safeYoutubeLikeRecovery(task, current)) : undefined;
         if (fastCompletion) {
           decision = fastCompletion;
           task.checklist[0]!.complete = true;
@@ -332,10 +305,7 @@ export class Controller {
             if (task.approval) { delete task.approval; delete task.pending; this.event('approval', 'Page changed; previous approval discarded.'); }
             try { decision = await this.plan(payload, config); }
             catch (error) {
-              const recovery = error instanceof Error && ['RATE_LIMITED', 'INVALID_MODEL_OUTPUT', 'MODEL_UNAVAILABLE'].includes(error.message) ? (safeYoutubeRecovery(task, current) || safeYoutubeSearchRecovery(task, current) || safeGoogleSearchRecovery(task, current)) : undefined;
-              if (!recovery) throw error;
-              decision = recovery;
-              this.event('recovery', 'Used a local YouTube result fallback after the planner was unavailable.');
+              throw error;
             }
           }
         }
