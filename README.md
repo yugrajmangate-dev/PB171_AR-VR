@@ -43,6 +43,18 @@ powershell -ExecutionPolicy Bypass -File scripts/stop.ps1
 
 After changing `server/.env`, stop and start the server to load the new values. A local Ollama failover is documented in `server/.env.example`; its model must already be downloaded and the Ollama service running. This build has been checked with `llama3.2:latest` through Ollama's OpenAI-compatible endpoint.
 
+## Move to another computer
+
+The complete implementation is in the private `saarthi-complete` branch of `yugrajmangate-dev/SIH_PB_171`. On the other computer, use:
+
+```powershell
+git clone --branch saarthi-complete --single-branch https://github.com/yugrajmangate-dev/SIH_PB_171.git
+cd SIH_PB_171
+npm ci
+```
+
+Then follow **Reproduce from a fresh checkout** below. Copy your model endpoint settings into `server/.env` on that computer; the real key is deliberately excluded from GitHub. Generated browser bundles, local model assets, `node_modules`, and the Python environment are also regenerated locally.
+
 ## Reproduce from a fresh checkout
 
 Tested with Node 24, npm 11, and Python 3.11 on Windows. Reserve several GB for dependencies, browser downloads, model assets, and both browser packages. Assets are downloaded from pinned model revisions during preparation, not at runtime.
