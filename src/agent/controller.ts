@@ -28,6 +28,11 @@ function safeYoutubeLikeRecovery(task: TaskRecord, observation: Observation) {
   return { decision: 'ACTION' as const, message: 'Liking the requested YouTube video.', evidenceRefs: [], action: { id: ref(), observationId: observation.id, type: 'CLICK' as const, target: like.ref, purpose: 'Like the requested video.' } };
 }
 
+function actionIdentity(action: { type: string; target?: string }, observation: Observation): string {
+  const label = observation.elements.find(element => element.ref === action.target)?.label.trim().toLocaleLowerCase() || '(no target)';
+  return `${action.type}|${label}|${new URL(observation.url).origin}`;
+}
+
 /** Close ordinary, non-consequential overlays before the first planner round.
  * This handles welcome and security marketing banners without allowing the
  * agent to accept permissions, log in, submit, or dismiss destructive dialogs.
@@ -262,6 +267,7 @@ export class Controller {
     const keepAlive = setInterval(() => { browser.runtime.getPlatformInfo().catch(() => {}); }, 15000);
     try {
       const task = this.task!; const config = await settings(); let ineffective = 0; let prematureDone = 0;
+      const repeatedActions = new Map<string, number>();
       while (!this.stopped && task.status === 'running') {
         if (task.step >= task.maxSteps || Date.now() >= task.deadline) { task.status = 'paused'; task.message = 'Task budget reached. Progress is saved; extend the budget to continue.'; this.event('paused', 'PAUSED_BUDGET'); await this.persist(); break; }
         if (await this.ensureWorkflowLocation(task)) { await this.persist(); continue; }
@@ -350,6 +356,16 @@ export class Controller {
           await this.persist(); continue;
         }
         const action = decision.action!; validateAction(action, current, task);
+        const identity = actionIdentity(action, current);
+        const repeats = (repeatedActions.get(identity) || 0) + 1;
+        repeatedActions.set(identity, repeats);
+        if (repeats >= 3) {
+          task.status = 'needs_user';
+          task.message = 'The same action was proposed three times on this page. A different strategy is needed before continuing.';
+          this.event('loop_guard', `IDENTICAL_ACTION_X3 ${identity}`);
+          await this.persist();
+          break;
+        }
         const url = actionUrl(action, current);
         if (url && !task.origins.includes(new URL(url).origin)) { task.pendingOrigin = new URL(url).origin; task.pending = action; task.status = 'needs_approval'; task.message = 'This action opens a new website. Review the destination origin before approving.'; await this.persist(); break; }
         const consequential = requiresConsent(action, current);
