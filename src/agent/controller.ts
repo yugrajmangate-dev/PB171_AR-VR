@@ -106,6 +106,8 @@ export class Controller {
     if (!input.goal?.trim() || input.goal.length > 4000) throw new Error('Enter a task of up to 4,000 characters.');
     if (input.completionRule === 'custom' && (input.expectedText || '').trim().length < 3) throw new Error('Describe the text that will prove completion.');
     const config = await settings(); const origin = new URL(tab.url).origin; const now = Date.now(); const tabRef = ref();
+    const formTask = /\b(?:form|application|fields?)\b/i.test(input.goal);
+    const completionRule = input.completionRule === 'goal' && formTask ? 'prepare' : input.completionRule || (formTask ? 'prepare' : 'goal');
     const workflow = detectWorkflow(input.goal.trim(), origin);
     const requestedDestination = !workflow ? parseRequestedDestination(input.goal.trim()) : undefined;
     this.vault = new SecretVault();
@@ -121,7 +123,7 @@ export class Controller {
       if (!value || !['name', 'email', 'phone', 'address', 'aadhaar', 'pan'].includes(kind)) continue;
       for (const allowedOrigin of origins) this.vault.add(value, kind, allowedOrigin, true);
     }
-    this.task = { id: ref(), goal: safeGoal, tabId: input.tabId, tabRef, tabs: { [tabRef]: input.tabId }, origins, ...(requestedDestination ? { requestedOrigin: requestedDestination.origin } : {}), consent: input.consent || 'confirm', status: 'running', completionRule: input.completionRule || 'prepare', expectedText: safeExpected,
+    this.task = { id: ref(), goal: safeGoal, tabId: input.tabId, tabRef, tabs: { [tabRef]: input.tabId }, origins, ...(requestedDestination ? { requestedOrigin: requestedDestination.origin } : {}), consent: input.consent || 'confirm', status: 'running', completionRule, expectedText: safeExpected,
       step: 0, maxSteps: config.maxSteps, startedAt: now, updatedAt: now, deadline: now + config.maxMinutes * 60000,
       message: workflow ? `Preparing a ${workflow.steps.length}-site workflow.` : 'Reading the website and checking privacy.', answer: '', checklist: workflow ? workflow.steps.map(step => ({ label: step.label, complete: false })) : [{ label: 'Understand the current page', complete: false }, { label: 'Carry out the requested task', complete: false }, { label: 'Verify the result', complete: false }], journal: [], completedEvidence: [], events: [], workflow,
       metrics: { masked: 0, requests: 0, failedRequests: 0, plannerMs: 0, observationMs: 0, failedActions: 0 } };

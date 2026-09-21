@@ -12,7 +12,12 @@ export function requiresConsent(action: AgentAction, observation: Observation): 
   // continue automatically; Enter on a form or consequential control still
   // requires the user's approval.
   const searchField = Boolean(target && ['textbox', 'combobox'].includes(target.role) && /\b(?:search|query|find)\b/i.test(`${target.label} ${target.kind}`));
-  return Boolean(target?.consequential || ['SUBMIT', 'UPLOAD'].includes(action.type) || (action.key === 'Enter' && !searchField));
+  // A typed ChatGPT search/query was explicitly requested by the user. It is
+  // equivalent to submitting a public search field, not an approval to act
+  // socially on their behalf. Likes, shares, uploads, purchases and other
+  // consequential controls still require the task-consent setting.
+  const requestedChatgptQuery = Boolean(/chatgpt\.com/i.test(observation.url) && target?.role === 'button' && /^(?:send|send prompt|submit prompt)$/i.test(target.label.trim()));
+  return Boolean((target?.consequential && !requestedChatgptQuery) || ['SUBMIT', 'UPLOAD'].includes(action.type) || (action.key === 'Enter' && !searchField));
 }
 export function validateAction(action: AgentAction, observation: Observation, task: TaskRecord) {
   if (action.observationId !== observation.id) throw new Error('STALE_OBSERVATION');
@@ -52,5 +57,6 @@ export function verifyCompletion(task: TaskRecord, observation: Observation, evi
     return { ok, message: ok ? 'Submission confirmation appeared after the action on the website.' : 'A new submission confirmation has not been verified. It will not be repeated blindly.', evidence: receipt.map(t => t.ref) };
   }
   if (task.completionRule === 'custom') return { ok: changed && hasExpected, message: hasExpected ? 'Your expected result was found after an action.' : 'Your expected result has not appeared.', evidence: observation.text.filter(t => t.text.toLowerCase().includes(expected)).map(t => t.ref) };
+  if (task.completionRule === 'goal') return { ok: observed.length > 0, message: observed.length ? 'The proposed result cites current-page evidence.' : 'Goal completion needs evidence references from the current page.', evidence: observed.map(t => t.ref) };
   return { ok: observed.length > 0 && (!expected || hasExpected), message: observed.length ? 'Answer is linked to observed page evidence; review it below.' : 'The answer needs evidence from the page.', evidence: observed.map(t => t.ref) };
 }

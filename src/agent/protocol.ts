@@ -28,7 +28,7 @@ export const ElementSchema = z.object({
 export type SafeElement = z.infer<typeof ElementSchema>;
 export const PayloadSchema = z.object({
   protocolVersion: z.literal('1.0'), requestId: id, taskId: id, observationId: id,
-  goal: z.string().max(4000), completionRule: z.enum(['prepare', 'submit', 'answer', 'custom']),
+  goal: z.string().max(4000), completionRule: z.enum(['goal', 'prepare', 'submit', 'answer', 'custom']),
   expectedText: shortText, pageRef: id,
   elements: z.array(ElementSchema).max(200),
   text: z.array(z.object({ ref: id, text: z.string().max(2000) }).strict()).max(80),
@@ -76,7 +76,7 @@ export interface TaskRecord {
   origins: string[]; consent: 'confirm' | 'task'; status: TaskStatus;
   /** Explicit ordinary-site destination named by the user, if any. */
   requestedOrigin?: string;
-  completionRule: 'prepare' | 'submit' | 'answer' | 'custom'; expectedText: string;
+  completionRule: 'goal' | 'prepare' | 'submit' | 'answer' | 'custom'; expectedText: string;
   step: number; maxSteps: number; startedAt: number; updatedAt: number; deadline: number;
   message: string; answer: string; checklist: Array<{ label: string; complete: boolean }>;
   journal: ActionJournal[]; pending?: AgentAction; pendingOrigin?: string; approval?: { action: AgentAction; fingerprint: string };

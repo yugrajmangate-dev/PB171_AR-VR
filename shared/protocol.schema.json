@@ -29,6 +29,7 @@
       "completionRule": {
         "type": "string",
         "enum": [
+          "goal",
           "prepare",
           "submit",
           "answer",

@@ -38,6 +38,12 @@ it('answer completion must cite observed content', () => {
   expect(verifyCompletion(task, observation, [ref()]).ok).toBe(false);
   expect(verifyCompletion(task, observation, observation.text.map(t => t.ref)).ok).toBe(true);
 });
+
+it('goal completion requires evidence references from the current observation', () => {
+  const { task, observation } = fixture(); task.completionRule = 'goal'; observation.text = [{ ref: ref(), text: 'Chandrayaan-3 mission overview' }];
+  expect(verifyCompletion(task, observation, []).ok).toBe(false);
+  expect(verifyCompletion(task, observation, observation.text.map(t => t.ref)).ok).toBe(true);
+});
 it('rejects contradictory decision envelopes', () => {
   const base = { protocolVersion: '1.0', requestId: ref(), taskId: ref(), observationId: ref(), decision: 'ACTION', message: '', evidenceRefs: [] };
   expect(() => DecisionSchema.parse(base)).toThrow();

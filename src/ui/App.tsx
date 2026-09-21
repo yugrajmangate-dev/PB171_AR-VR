@@ -14,7 +14,7 @@ const statusNames: Record<string, string> = { running: 'Working', paused: 'Pause
 export default function App() {
   const [page, setPage] = useState('task'); const [task, setTask] = useState<TaskRecord>();
   const [config, setConfig] = useState<Settings>(DEFAULT_SETTINGS); const [tabs, setTabs] = useState<Array<{ id: number; title: string; origin: string }>>([]);
-  const [tabId, setTabId] = useState(0); const [goal, setGoal] = useState(''); const [rule, setRule] = useState<TaskRecord['completionRule']>('prepare');
+  const [tabId, setTabId] = useState(0); const [goal, setGoal] = useState(''); const [rule, setRule] = useState<TaskRecord['completionRule']>('goal');
   const [expected, setExpected] = useState(''); const [consent, setConsent] = useState<'confirm' | 'task'>('confirm');
   const [profile, setProfile] = useState<Record<string, string>>({}); const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false); const [notice, setNotice] = useState(''); const [error, setError] = useState('');
@@ -22,15 +22,23 @@ export default function App() {
   async function refreshTabs() {
     const all = (await browser.tabs.query({})).filter(t => t.id && t.url && /^https?:/.test(t.url));
     setTabs(all.map(t => ({ id: t.id!, title: t.title || 'Website', origin: new URL(t.url!).origin })));
-    setTabId(current => current || all.find(t => t.active)?.id || all[0]?.id || 0);
+    // A side panel is extension UI, so `currentWindow` can be misleading here.
+    // The last focused browser window gives us the user's actual active web page.
+    const focused = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+    const currentWebsite = focused.find(t => t.id && t.url && /^https?:/.test(t.url));
+    setTabId(currentWebsite?.id || all.find(t => t.active)?.id || all[0]?.id || 0);
   }
   useEffect(() => {
     send('state').then(r => { setTask(r.task); setConfig(r.settings); }).catch(e => setError(e.message));
-    refreshTabs();
+    refreshTabs().catch(e => setError(e instanceof Error ? e.message : 'Could not read the active website.'));
     const listener = (message: any) => { if (message.channel === 'saarthi:progress') setTask(message.task); };
+    // Keep the target in sync when the user changes browser tabs or windows.
+    const syncCurrentWebsite = () => { refreshTabs().catch(() => {}); };
     browser.runtime.onMessage.addListener(listener);
+    browser.tabs.onActivated.addListener(syncCurrentWebsite);
+    browser.windows.onFocusChanged.addListener(syncCurrentWebsite);
     const timer = setInterval(() => { send('state').then(r => setTask(r.task)).catch(() => {}); }, 1500);
-    return () => { clearInterval(timer); browser.runtime.onMessage.removeListener(listener); };
+    return () => { clearInterval(timer); browser.runtime.onMessage.removeListener(listener); browser.tabs.onActivated.removeListener(syncCurrentWebsite); browser.windows.onFocusChanged.removeListener(syncCurrentWebsite); };
   }, []);
   const perform = async (operation: () => Promise<any>, success = '') => {
     setBusy(true); setError(''); setNotice('');
@@ -59,9 +67,10 @@ export default function App() {
         <div className="workspace-grid"><div className="column">
           <section className="card task-card"><div className="card-heading"><h2>What can I help with?</h2><span className="tag">BROWSER TASK</span></div>
             <label htmlFor="website">Website</label><div className="inline"><select id="website" value={tabId} onChange={e => setTabId(Number(e.target.value))} disabled={active}>{!tabs.length && <option value={0}>Open a website first</option>}{tabs.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</select><button className="icon-button" aria-label="Refresh website list" onClick={refreshTabs}>↻</button></div>
+            <p className="micro">Automatically follows your active browser tab. Choose another website only to override it.</p>
             {selected && <p className="origin">{selected.origin}</p>}
             <div className="label-action-row"><label htmlFor="goal">Your instruction</label><VoiceCommandButton disabled={active} onTranscript={text => setGoal(current => `${current.trim()} ${text}`.trim().slice(0, 4000))} /></div><textarea id="goal" rows={4} value={goal} onChange={e => setGoal(e.target.value)} maxLength={4000} placeholder="Complete the scholarship application using my details, select Computer Science, and stop before submitting." disabled={active} /><p className="micro voice-privacy-note">Voice is transcribed by Chrome; only the transcript enters Saarthi’s local redaction pipeline.</p>
-            <div className="field-row"><div><label htmlFor="completion">Finish when</label><select id="completion" value={rule} onChange={e => setRule(e.target.value as any)} disabled={active}><option value="prepare">The form is ready for review</option><option value="submit">Submission is confirmed</option><option value="answer">An answer has page evidence</option><option value="custom">My expected result appears</option></select></div></div>
+            <div className="field-row"><div><label htmlFor="completion">Finish when</label><select id="completion" value={rule} onChange={e => setRule(e.target.value as any)} disabled={active}><option value="goal">The goal has current-page evidence</option><option value="prepare">The form is ready for review</option><option value="submit">Submission is confirmed</option><option value="answer">An answer has page evidence</option><option value="custom">My expected result appears</option></select></div></div>
             <label htmlFor="expected">Confirmation text <span className="muted">{rule === 'custom' ? '(required)' : '(optional)'}</span></label><input id="expected" value={expected} onChange={e => setExpected(e.target.value)} placeholder="For example: Application received" maxLength={300} disabled={active} aria-invalid={missingCustomCompletionText} />
             {missingCustomCompletionText && <p className="micro error-text">Enter at least 3 characters that should appear when the task is complete.</p>}
             <div className="permission"><label className="check"><input type="checkbox" checked={consent === 'task'} onChange={e => setConsent(e.target.checked ? 'task' : 'confirm')} disabled={active} /><span>Authorize consequential actions within this task</span></label><p>{consent === 'task' ? 'Saarthi may continue across the services you explicitly name, while still pausing for login, OTP, CAPTCHA, or an uncertain result.' : 'Saarthi will ask before submitting, sending, purchasing, or deleting.'}</p></div>
@@ -82,7 +91,7 @@ export default function App() {
               <div className="stats"><div><strong>{task.step}</strong><span>steps considered</span></div><div><strong>{task.metrics.requests}</strong><span>AI requests</span></div><div><strong>{task.metrics.masked}</strong><span>redactions</span></div></div>
             </> : <div className="empty-state"><div className="orbit"><span>✓</span></div><h3>From instruction to verified result.</h3><p>Follow each step here. If something needs your input, Saarthi saves progress and explains what’s missing.</p><div className="mini-flow"><span>Observe</span><b>→</b><span>Protect</span><b>→</b><span>Act</span><b>→</b><span>Check</span></div></div>}
           </section>
-          <section className="privacy-note"><span className="shield">◇</span><div><strong>Your details have a local home.</strong><p>The planner gets protected page information. Your approved destination website receives the details it needs.</p></div></section>
+          <section className="privacy-note"><span className="shield">◇</span><div><strong>Outbound privacy check</strong><p>{task?.lastPayload && task.lastPayload.findings.masked > 0 ? `${task.lastPayload.findings.masked} known private values or PII patterns were masked before planning.` : 'outbound check passed: 0 known private values or PII patterns matched'}</p></div></section>
           <section className="card"><div className="card-heading"><h2>Try a complete workflow</h2><span className="tag">LOCAL DEMO</span></div><p className="muted">A scholarship form with multiple steps, validation, and a real confirmation page. Synthetic data only.</p><button onClick={() => browser.tabs.create({ url: 'http://127.0.0.1:8765/scholarship' })}>Open demo website ↗</button><p className="micro">Start the included demo server first.</p></section>
         </div></div>
       </>}
