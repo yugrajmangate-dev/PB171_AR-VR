@@ -278,7 +278,7 @@ export class Controller {
         }
         let decision;
         const fastCompletion = undefined;
-        const fastRecovery = !task.approval ? (safeDismissibleOverlay(current) || safeProfileFormRecovery(task, current, this.vault) || safeYoutubeLikeRecovery(task, current)) : undefined;
+        const fastRecovery = config.fastPaths && !task.approval ? (safeDismissibleOverlay(current) || safeProfileFormRecovery(task, current, this.vault) || safeYoutubeLikeRecovery(task, current)) : undefined;
         if (fastCompletion) {
           decision = fastCompletion;
           task.checklist[0]!.complete = true;
@@ -289,7 +289,7 @@ export class Controller {
           decision = fastRecovery;
           task.checklist[0]!.complete = true;
           task.message = 'Selecting a matching YouTube result locally.';
-          this.event('recovery', 'Selected a matching YouTube result locally.');
+          this.event('recovery', `[HEURISTIC] ${fastRecovery.message}`);
           await this.persist();
         } else {
           const payload = await buildPayload(task, current, this.vault, async (texts, preserveQuotedIntent = false) => (await compute('ner', { texts, preserveQuotedIntent })).texts, config.localNer);

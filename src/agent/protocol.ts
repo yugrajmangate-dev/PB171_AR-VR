@@ -85,5 +85,5 @@ export interface TaskRecord {
   events: Array<{ time: number; kind: string; detail: string; durationMs?: number }>;
   metrics: { masked: number; requests: number; failedRequests: number; plannerMs: number; observationMs: number; failedActions: number };
 }
-export interface Settings { serverUrl: string; localNer: boolean; visualMode: 'auto' | 'always' | 'off'; enhancedVision: boolean; maxSteps: number; maxMinutes: number }
-export const DEFAULT_SETTINGS: Settings = { serverUrl: 'http://127.0.0.1:8000', localNer: true, visualMode: 'auto', enhancedVision: false, maxSteps: 100, maxMinutes: 30 };
+export interface Settings { serverUrl: string; localNer: boolean; visualMode: 'auto' | 'always' | 'off'; enhancedVision: boolean; fastPaths: boolean; maxSteps: number; maxMinutes: number }
+export const DEFAULT_SETTINGS: Settings = { serverUrl: 'http://127.0.0.1:8000', localNer: true, visualMode: 'auto', enhancedVision: false, fastPaths: false, maxSteps: 100, maxMinutes: 30 };
