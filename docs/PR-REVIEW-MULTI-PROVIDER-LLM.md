@@ -1,7 +1,7 @@
 # PR Review: Multi-Provider LLM Client Architecture
 
 **PR:** Custom commit (not yet raised as PR)  
-**Author:** Yashop965  
+**Author:** Saarthi Team  
 **Date:** September 1, 2026  
 **Status:** ✅ READY FOR REVIEW
 

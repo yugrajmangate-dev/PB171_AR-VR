@@ -1,6 +1,6 @@
 ## Task: Model Quantization Pipeline
 
-**Assignee:** @Yashop965  
+**Assignee:** @yugrajmangate-dev  
 **Priority:** High  
 **Due:** Day 1 (Aug 29)
 

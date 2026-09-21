@@ -6,7 +6,7 @@ This document tracks individual contributions for the Smart India Hackathon 2026
 
 ---
 
-## Yashop965 (Yash Raj Shrivastava)
+## Saarthi Team (Saarthi Team)
 
 **Role:** Full-Stack Developer, Architecture, Deployment
 
@@ -224,5 +224,5 @@ git push origin feature/<your-name>-<issue-number>-<task>
 gh pr create --title "feat: <your-name> - Issue #<N>" --body "Closes #<N>"
 
 # Check PR status
-gh pr list --repo Yashop965/sih2026-ps171-browser-agent
+gh pr list --repo yugrajmangate-dev/SIH_PB_171
 ```

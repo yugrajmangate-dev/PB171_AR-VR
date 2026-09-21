@@ -124,7 +124,7 @@ npm test  # 240/240 passing
 
 ## 📞 Contact
 
-- **GitHub:** https://github.com/Yashop965/sih2026-ps171-browser-agent
+- **GitHub:** https://github.com/yugrajmangate-dev/SIH_PB_171
 - **Project Lead:** Yash (Optimization + Testing)
 - **Team:** SIH2026 PS171
 

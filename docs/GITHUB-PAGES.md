@@ -2,7 +2,7 @@
 
 ## Live Demo
 
-**Mock Portal:** https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+**Mock Portal:** http://127.0.0.1:8765/mock-form.html
 
 ---
 
@@ -10,7 +10,7 @@
 
 ### 1. Open the Live Mock Portal
 ```
-https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+http://127.0.0.1:8765/mock-form.html
 ```
 
 This works because GitHub Pages serves via `https://`, which allows content scripts to inject properly.

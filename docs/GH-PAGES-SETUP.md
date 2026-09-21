@@ -9,7 +9,7 @@ The gh-pages branch has been created and pushed. GitHub Pages may take 2-5 minut
 
 ### Method 1: Via GitHub Website (Recommended)
 
-1. Go to: https://github.com/Yashop965/sih2026-ps171-browser-agent/settings/pages
+1. Go to: https://github.com/yugrajmangate-dev/SIH_PB_171/settings/pages
 2. Under "Source", select: **Deploy from a branch**
 3. Select branch: **gh-pages**
 4. Select folder: **/ (root)**
@@ -20,7 +20,7 @@ The gh-pages branch has been created and pushed. GitHub Pages may take 2-5 minut
 
 ```bash
 # Enable GitHub Pages
-gh repo view Yashop965/sih2026-ps171-browser-agent --json url
+gh repo view yugrajmangate-dev/SIH_PB_171 --json url
 ```
 
 Then visit the URL above and enable Pages from settings.
@@ -31,7 +31,7 @@ Then visit the URL above and enable Pages from settings.
 
 Your live demo will be available at:
 ```
-https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+http://127.0.0.1:8765/mock-form.html
 ```
 
 ---

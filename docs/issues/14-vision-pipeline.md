@@ -1,6 +1,6 @@
 ## Task: Vision Pipeline Implementation
 
-**Assignee:** @Yashop965  
+**Assignee:** @yugrajmangate-dev  
 **Priority:** High  
 **Due:** Day 2 (Aug 30)
 

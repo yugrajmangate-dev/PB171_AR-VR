@@ -174,7 +174,7 @@ http://localhost:3000/pii-test-page.html
 
 ## 🔗 Links
 
-- **GitHub:** https://github.com/Yashop965/sih2026-ps171-browser-agent
+- **GitHub:** https://github.com/yugrajmangate-dev/SIH_PB_171
 - **Demo:** localhost:3000 (with e2e-server.js)
 - **Docs:** See README.md in project root
 

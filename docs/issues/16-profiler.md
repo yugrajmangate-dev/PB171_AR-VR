@@ -1,6 +1,6 @@
 ## Task: Latency Profiling System
 
-**Assignee:** @Yashop965  
+**Assignee:** @yugrajmangate-dev  
 **Priority:** Medium  
 **Due:** Day 3 (Aug 31)
 

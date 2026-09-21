@@ -34,7 +34,7 @@ echo "Deploying to GitHub Pages..."
 
 # Method 1: Using gh-pages package (if available)
 if command -v npx &>/dev/null; then
-    npx gh-pages -d docs --repo https://github.com/Yashop965/sih2026-ps171-browser-agent.git 2>&1 || {
+    npx gh-pages -d docs --repo https://github.com/yugrajmangate-dev/SIH_PB_171.git 2>&1 || {
         echo "gh-pages failed, trying manual deploy..."
         
         # Method 2: Manual deploy via git
@@ -42,9 +42,9 @@ if command -v npx &>/dev/null; then
         git init
         git add -A
         git commit -m "Deploy to GitHub Pages"
-        git push -f git@github.com:Yashop965/sih2026-ps171-browser-agent.git main:gh-pages 2>&1 || {
+        git push -f git@github.com:yugrajmangate-dev/SIH_PB_171.git main:gh-pages 2>&1 || {
             echo "Manual deploy failed. Try setting up GitHub Pages manually:"
-            echo "1. Go to: https://github.com/Yashop965/sih2026-ps171-browser-agent/settings/pages"
+            echo "1. Go to: https://github.com/yugrajmangate-dev/SIH_PB_171/settings/pages"
             echo "2. Source: Deploy from a branch"
             echo "3. Branch: gh-pages / root"
             echo "4. Click Save"
@@ -56,7 +56,7 @@ echo ""
 echo "✅ Deployment complete!"
 echo ""
 echo "Your site should be available at:"
-echo "https://yashop965.github.io/sih2026-ps171-browser-agent/"
+echo "http://127.0.0.1:8765/"
 echo ""
 echo "Mock portal URL:"
-echo "https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html"
+echo "http://127.0.0.1:8765/mock-form.html"

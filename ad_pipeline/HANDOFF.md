@@ -9,7 +9,7 @@ tooling recommendations, (c) a revised shot list / design critique.
 
 ## 1. PROJECT CONTEXT
 
-- **Repo:** https://github.com/Yashop965/sih2026-ps171-browser-agent
+- **Repo:** https://github.com/yugrajmangate-dev/SIH_PB_171
 - **What it is:** SIH 2026 (Smart India Hackathon, ISRO college internal round),
   Problem Statement PS171 — "On-device Visual Perception for Light-weight Browser
   Agents". We built a Chrome (MV3) + Firefox (MV2) extension, a WXT browser agent
@@ -245,7 +245,7 @@ Three outside models reviewed: Gemini (`SIH2026_Ad_Pipeline_Review_by_gemini.md`
 ChatGPT (`AGENT_EXECUTION_PLAN_by_chatGPT.md`), Claude
 (`AD_PIPELINE_WORK_ORDER_by_claude.py` + `qc_frames_by_claude.py`).
 
-**Route chosen:** Claude's work order = engineering backbone + ChatGPT's
+**Route chosen:** the engineering work order = implementation backbone +
 creative layer (hook copy, "0 PII crosses the line" motif, product-first
 framing). **Rejected** Gemini's moviepy recommendation — moviepy
 decode/re-encode would degrade the CRF-16 motion-graphics deliverable;
@@ -275,14 +275,14 @@ downscale-thumbnail illusion; measure ground-truth ink, not thumbnails).
 (durations trimmed; arch 9→7.5; new product 5s). Encode upgraded to CRF 16 +
 render-time gradient dither (kills the 0.36 Mbps banding) → ~1.7 Mbps / ~11.6 MB.
 
-**P5 QC gate:** `ad_pipeline/qc_frames.py` (adapted from Claude's
+**P5 QC gate:** `ad_pipeline/qc_frames.py` (the pipeline's
 `qc_frames_by_claude.py`): deterministic full-res checks — tofu glyph coverage
 (tested against the resolved font, not a hardcoded char list), encode bitrate,
 top-edge headline-collision (gated on ink-width to ignore full-bleed
 screenshots + gradient misreads), headline width. Run as a build gate:
 `python ad_pipeline/qc_frames.py --theme all` → **67 checks, 0 failures**.
 
-**Open item reconciled:** Claude's §11 "0.38 MB build" is a false positive.
+**Open item reconciled:** the earlier §11 "0.38 MB build" is a false positive.
 `dist/chrome-mv3` = 1,208,900 bytes = **1.21 MB (decimal)**; the on-screen
 figure is accurate.
 

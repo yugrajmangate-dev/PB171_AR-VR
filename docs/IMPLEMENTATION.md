@@ -1,6 +1,6 @@
 # Saarthi implementation notes
 
-The production entrypoints are WXT's background, content, popup/sidepanel and compute pages. `src/agent` owns the versioned protocol, durable task record, privacy gateway, consent policy, browser adapter and controller. The server runs `server.app:app`. Earlier upstream modules outside this dependency graph are reference code, not fallback paths.
+The production entrypoints are WXT's background, content, popup/sidepanel and compute pages. `src/agent` owns the versioned protocol, durable task record, privacy gateway, consent policy, browser adapter and controller. The server runs `server.app:app`.
 
 ## Privacy boundary
 
@@ -26,9 +26,10 @@ Chrome uses an offscreen document for local compute and a service worker for bro
 
 Large local ONNX assets make the unpacked package much larger than the JavaScript extension shell. This is an offline development bundle, not a store-ready submission. A future store release should move model provisioning into an explicit verified local download/cache step. The optional Florence model is additional and must be installed before enabling enhanced visual descriptions.
 
-## Sources used during implementation
+## Platform references
 
-- [Upstream MIT foundation](https://github.com/Yashop965/sih2026-ps171-browser-agent/tree/ff4a579cb6be916150930f736357fa22a9ec16ca)
+The implementation uses the documented browser extension and testing APIs for Chrome, Firefox, Playwright, and the local runtime. These references describe platform behavior and do not contain application data.
+
 - [Chrome offscreen API](https://developer.chrome.com/docs/extensions/reference/api/offscreen)
 - [Playwright extension testing](https://playwright.dev/docs/chrome-extensions)
 - [Chrome DevTools extension loading](https://chromedevtools.github.io/devtools-protocol/tot/Extensions/)

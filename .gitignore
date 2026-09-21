@@ -83,7 +83,7 @@ artifacts/
 playwright-report/
 test-results/
 
-# Local checkout of the third-party browser-agent reference repository.
+# Local research checkout kept outside the application tree.
 # Keep the source available on this machine without nesting its Git history
 # inside the Saarthi project repository.
 .research-dans-20260921/

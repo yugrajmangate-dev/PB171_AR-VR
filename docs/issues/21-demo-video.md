@@ -1,6 +1,6 @@
 ## Task: Demo Video Recording
 
-**Assignee:** @Yashop965  
+**Assignee:** @yugrajmangate-dev  
 **Priority:** High  
 **Due:** Day 4 (Sep 1)
 

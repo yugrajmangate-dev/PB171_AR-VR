@@ -1082,7 +1082,7 @@ DEFAULT_CONFIG = {
         "headline": "The browser agent",
         "headline2": "that respects your privacy.",
         "sub": "Built by 6 engineers for SIH 2026 — ISRO challenge PS171.",
-        "repo": "github.com/Yashop965/sih2026-ps171-browser-agent",
+        "repo": "github.com/yugrajmangate-dev/SIH_PB_171",
         "badges": ["ISRO · SIH 2026", "Open Source", "v1.0"],
         "credit": "Built with WXT + Playwright + ffmpeg",
     },

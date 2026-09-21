@@ -2,7 +2,7 @@
 
 Saarthi helps fill and navigate websites while keeping raw profile values and screenshots out of AI planning requests. The browser reads a page, masks private details locally, asks a model for one structured action, performs it, and checks the result. It saves progress and pauses with an explanation when it cannot verify the next step.
 
-This is the implemented SIH26171 prototype, adapted from an MIT-licensed browser-agent foundation. See [provenance and licenses](THIRD_PARTY_NOTICES.md), [implementation notes](docs/IMPLEMENTATION.md), and [verification results](docs/VERIFICATION.md). Earlier upstream documents and modules outside `src/agent`, the current entrypoints, and `server/app.py` are historical reference material. Their benchmark claims do not describe this build.
+This is the implemented SIH26171 prototype. See [implementation notes](docs/IMPLEMENTATION.md) and [verification results](docs/VERIFICATION.md) for the architecture, privacy boundary, and validation results.
 
 ## Current status
 

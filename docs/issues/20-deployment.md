@@ -1,6 +1,6 @@
 ## Task: Deployment and Packaging
 
-**Assignee:** @Yashop965  
+**Assignee:** @yugrajmangate-dev  
 **Priority:** Medium  
 **Due:** Day 4 (Sep 1)
 

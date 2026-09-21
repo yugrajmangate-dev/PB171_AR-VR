@@ -2,14 +2,14 @@
 
 ## 🎯 Live Mock Portal
 
-**URL:** https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+**URL:** http://127.0.0.1:8765/mock-form.html
 
 ---
 
 ## Quick Start for Competition
 
 ### 1. Open the Live Demo
-Click here: https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+Click here: http://127.0.0.1:8765/mock-form.html
 
 This is a **live, publicly accessible** mock portal that simulates an Indian government Aadhaar enrollment form.
 
@@ -63,7 +63,7 @@ The mock portal includes:
 
 You can share this URL with judges:
 ```
-https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+http://127.0.0.1:8765/mock-form.html
 ```
 
 They can:

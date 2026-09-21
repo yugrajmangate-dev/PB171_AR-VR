@@ -13,7 +13,7 @@
 ## ⏳ Pending: Enable GitHub Pages
 
 **Steps (2 minutes):**
-1. Go to: https://github.com/Yashop965/sih2026-ps171-browser-agent/settings/pages
+1. Go to: https://github.com/yugrajmangate-dev/SIH_PB_171/settings/pages
 2. Source: **Deploy from a branch**
 3. Branch: **gh-pages**
 4. Folder: **/(root)**
@@ -21,7 +21,7 @@
 
 **After activation:**
 ```
-https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+http://127.0.0.1:8765/mock-form.html
 ```
 
 ---

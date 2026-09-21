@@ -17,7 +17,7 @@
 
 | | |
 |---|---|
-| **Repo** | `github.com/Yashop965/sih2026-ps171-browser-agent` |
+| **Repo** | `github.com/yugrajmangate-dev/SIH_PB_171` |
 | **Demo video** | `SIH2026_PS171_YC_Ad_black_FINAL.mp4` (56.5s, 3 themes, voiced) |
 | **Browsers** | Chrome (MV3) + Firefox (MV2) |
 | **Build** | `dist/chrome-mv3` = 1,208,900 B (**1.21 MB**) |

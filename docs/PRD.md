@@ -5,7 +5,7 @@
 **Problem Statement:** SIH26171 — On-device Visual Perception for Light-weight Browser Agents  
 **Team:** B.Tech CSE — 6 members  
 **Deadline:** September 2, 2026 (4 days)  
-**Repository:** https://github.com/Yashop965/sih2026-ps171-browser-agent  
+**Repository:** https://github.com/yugrajmangate-dev/SIH_PB_171  
 **Last Updated:** September 10, 2026  
 
 ---
@@ -440,7 +440,7 @@ This ensures Firefox compatibility (WASM) while maximizing performance on Chromi
 
 ### 4.5 Yash (Optimization) — Model Quantization, WebGPU Pipeline, Latency Profiling, Memory Management
 
-**GitHub:** @Yashop965
+**GitHub:** @yugrajmangate-dev
 
 **Primary Responsibilities:**
 - [x] **Model Quantization** (`src/lib/model.ts`)
@@ -493,7 +493,7 @@ This ensures Firefox compatibility (WASM) while maximizing performance on Chromi
 
 ### 4.7 Yash (Optimization + Testing Lead)
 
-**GitHub:** @Yashop965
+**GitHub:** @yugrajmangate-dev
 
 **Primary Responsibilities:**
 - [x] **Model Quantization** (`src/lib/model.ts`)
@@ -1003,7 +1003,7 @@ interface PlanResponse {
 | Anirudh | Frontend | @anirudh657 | Content Script, DOM Extraction, Action Executor |
 | Yuvraj | Backend | @YuvrajGora | FastAPI Server, Ollama Integration, Planner API |
 | Laavannya | Backend | TBD | Middleware, Validation, Logging, Error Handling |
-| Yash | Optimization + Testing | @Yashop965 | Model Quantization, WebGPU, Profiling, Tests, Demo |
+| Yash | Optimization + Testing | @yugrajmangate-dev | Model Quantization, WebGPU, Profiling, Tests, Demo |
 | Vedant | Support | @Vedant-Singhal | Bug reporting, Firefox testing, ad-hoc support |
 
 ---

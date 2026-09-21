@@ -75,7 +75,7 @@ Expected output:
    - Click "Reload" on SIH2026 PS171
 
 2. **Refresh page:**
-   - Open: https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+   - Open: http://127.0.0.1:8765/mock-form.html
    - Press `Ctrl+Shift+R`
 
 3. **Test:**

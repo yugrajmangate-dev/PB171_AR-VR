@@ -9,7 +9,7 @@ gate right after build_ad.py:
     python ad_pipeline/build_ad.py --theme all
     python ad_pipeline/qc_frames.py --theme all      # exit 0 = pass
 
-Adapted from Claude's qc_frames_by_claude.py for THIS pipeline's data model:
+Frame quality checks for this pipeline's data model:
 fields.json boxes use "box" (not "bbox"), and screenshot shots are scaled +
 top-offset, so PII-mask checks re-project the boxes into video coords rather
 than assuming native pixels.

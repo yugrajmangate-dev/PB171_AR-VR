@@ -12,7 +12,7 @@ This means the content script is NOT running on the page. Here's how to fix it:
 
 **Fix:** Use the live GitHub Pages URL:
 ```
-https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+http://127.0.0.1:8765/mock-form.html
 ```
 
 NOT:
@@ -101,7 +101,7 @@ If you get an error, the content script is NOT loaded on the page.
 
 **Just use the HTTPS URL:**
 ```
-https://yashop965.github.io/sih2026-ps171-browser-agent/mock-form.html
+http://127.0.0.1:8765/mock-form.html
 ```
 
 Then reload the extension and hard-refresh the page.
