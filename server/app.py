@@ -243,6 +243,11 @@ async def plan(request: Request):
             if unknown_keys:
                 logger.info('planner_normalized code=UNKNOWN_KEYS dropped=%s raw=%r', sorted(unknown_keys), sanitize_model_log(raw))
                 parsed = {key: value for key, value in parsed.items() if key in allowed_keys}
+            # `evidenceRefs` is optional in the planner contract and defaults
+            # to an empty list in the extension's Zod protocol. The generated
+            # JSON Schema retains it as a required serialized property, so
+            # normalize omitted ACTION evidence before schema validation.
+            parsed.setdefault('evidenceRefs', [])
             # Read-only answer tasks have no controls to operate. Small local
             # models may answer with NEEDS_USER or attach a stray TYPE/WAIT
             # action, so normalize every such response to a clean completion
