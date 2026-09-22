@@ -8,13 +8,38 @@ import { ref, type LocalElement, type AgentAction } from '../agent/protocol';
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'], allFrames: true, runAt: 'document_idle',
   main() {
+    if (window.top !== window) return;
     const frameRef = ref(); const nodeRefs = new WeakMap<Element, string>();
     let activeObservation = ''; let latest: LocalElement[] = [];
     const handled = new Set<string>();
+    let taskOverlay: HTMLElement | undefined; let taskOverlayDetail: HTMLElement | undefined;
+    function setTaskOverlay(active: boolean, detail = 'Working on this page') {
+      if (!active) { taskOverlay?.remove(); taskOverlay = undefined; taskOverlayDetail = undefined; return; }
+      if (!taskOverlay) {
+        taskOverlay = document.createElement('div'); taskOverlay.id = '__saarthi-task-overlay';
+        const shadow = taskOverlay.attachShadow({ mode: 'closed' });
+        shadow.innerHTML = `<style>
+          :host{all:initial} .veil{position:fixed;inset:0;z-index:2147483647;background:rgba(18,78,145,.24);display:flex;align-items:flex-end;justify-content:center;pointer-events:auto;font-family:ui-sans-serif,system-ui,sans-serif}
+          .card{margin:0 0 26px;min-width:285px;max-width:min(520px,calc(100vw - 32px));padding:13px 15px;border:1px solid rgba(178,222,255,.82);border-radius:12px;background:#073d73;color:#fff;box-shadow:0 14px 38px rgba(0,34,76,.42);display:flex;gap:12px;align-items:center}
+          .pulse{width:10px;height:10px;border-radius:50%;background:#6ee7ff;box-shadow:0 0 0 0 rgba(110,231,255,.8);animation:pulse 1.5s infinite}.copy{flex:1;min-width:0}.title{font-weight:700;font-size:13px}.detail{margin-top:3px;opacity:.83;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pause{appearance:none;border:1px solid #92dfff;border-radius:7px;background:#e5f6ff;color:#073d73;font-weight:700;padding:7px 10px;cursor:pointer}.pause:focus-visible{outline:3px solid #fff;outline-offset:2px}@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(110,231,255,0)}100%{box-shadow:0 0 0 0 rgba(110,231,255,0)}}
+        </style><div class="veil" role="dialog" aria-modal="true" aria-label="Saarthi is working"><div class="card"><i class="pulse"></i><div class="copy"><div class="title">Saarthi is working</div><div class="detail"></div></div><button class="pause" type="button">Pause</button></div></div>`;
+        shadow.querySelector<HTMLButtonElement>('.pause')!.addEventListener('click', async () => {
+          const response: any = await browser.runtime.sendMessage({ channel: 'saarthi:content:pause' }).catch(() => undefined);
+          if (response?.ok) setTaskOverlay(false);
+        });
+        taskOverlayDetail = shadow.querySelector<HTMLElement>('.detail')!;
+        document.documentElement.append(taskOverlay);
+      }
+      if (taskOverlayDetail) taskOverlayDetail.textContent = detail || 'Working on this page';
+    }
     const idFor = (node: Element) => { if (!nodeRefs.has(node)) nodeRefs.set(node, ref()); return nodeRefs.get(node)!; };
     function rawLabel(node: Element, fallback: string) {
       const input = node as HTMLInputElement;
-      return node.getAttribute('aria-label') || (input.labels ? Array.from(input.labels).map(l => l.textContent || '').join(' ') : '') || node.getAttribute('placeholder') || (['BUTTON', 'A', 'SUMMARY'].includes(node.tagName) ? node.textContent : '') || fallback;
+      const aria = node.getAttribute('aria-label') || '';
+      // A generic prompt such as Google's "Your answer" must not overwrite
+      // the extractor's aria-labelledby-derived question label.
+      const genericAnswerPrompt = /^\s*(?:your\s+answer|answer|response)\s*$/i.test(aria);
+      return (!genericAnswerPrompt && aria) || (input.labels ? Array.from(input.labels).map(l => l.textContent || '').join(' ') : '') || node.getAttribute('placeholder') || (['BUTTON', 'A', 'SUMMARY'].includes(node.tagName) ? node.textContent : '') || fallback;
     }
     function capture(observationId: string) {
       activeObservation = observationId;
@@ -32,10 +57,10 @@ export default defineContentScript({
         return {
           ref: idFor(node), frameRef, frameId: 0, origin: location.origin, localId: e.id,
           role, label, kind, bounds: [e.x, e.y, e.width, e.height], enabled: e.interactive,
-          filled: Boolean(value), required: Boolean(input.required), valid: !input.validity || input.validity.valid,
+          filled: Boolean(value), required: Boolean(input.required) || node.getAttribute('aria-required') === 'true', valid: node.getAttribute('aria-invalid') !== 'true' && (!input.validity || input.validity.valid),
           checked: ['checkbox', 'radio'].includes(kind) ? input.checked : node.getAttribute('aria-checked') === 'true' ? true : null,
           sensitive: Boolean(sensitiveKind), ...(sensitiveKind ? { secretKind: sensitiveKind } : {}),
-          consequential: isSubmit || (['button', 'link'].includes(e.role) && /\b(submit|send|pay|purchase|buy|book|delete|remove|publish|confirm|apply now|place order|sign up|register|save)\b/i.test(label)),
+          consequential: isSubmit || (['button', 'link'].includes(e.role) && /\b(submit|send|pay|purchase|buy|book|delete|remove|publish|confirm|apply now|place order|sign up|register|save|like|subscribe|follow)\b/i.test(label)),
           options, optionValues, rawValue: value,
           ...(link ? { linkUrl: link, linkRef: idFor(node) } : {}),
         } satisfies LocalElement;
@@ -66,7 +91,8 @@ export default defineContentScript({
       const node = target ? getElementById(target.localId) : undefined;
       if (action.target && (!node?.isConnected || !target?.enabled)) return { ok: false, code: 'STALE_TARGET' };
       const searchField = Boolean(target && ['textbox', 'combobox'].includes(target.role) && /\b(?:search|query|find)\b/i.test(`${target.label} ${target.kind}`));
-      if ((target?.consequential || action.type === 'SUBMIT' || (action.key === 'Enter' && !searchField)) && !approved) return { ok: false, code: 'CONSENT_REQUIRED' };
+      const requestedChatgptQuery = Boolean(/chatgpt\.com/i.test(location.hostname) && target?.role === 'button' && /^(?:send|send prompt|submit prompt)$/i.test(target.label.trim()));
+      if (((target?.consequential && !requestedChatgptQuery) || action.type === 'SUBMIT' || (action.key === 'Enter' && !searchField)) && !approved) return { ok: false, code: 'CONSENT_REQUIRED' };
       if (target && node && rawLabel(node, target.label).trim() !== target.label) return { ok: false, code: 'TARGET_CHANGED' };
       if (action.type === 'UPLOAD') return { ok: false, code: 'CHOOSE_FILE_IN_BROWSER' };
       handled.add(action.id); if (handled.size > 200) handled.delete(handled.values().next().value!);
@@ -93,8 +119,10 @@ export default defineContentScript({
     }
     browser.runtime.onMessage.addListener((message: any, sender, sendResponse) => {
       if (sender.id !== browser.runtime.id || !message?.channel?.startsWith('saarthi:')) return;
+      if (message.channel === 'saarthi:page-progress') { setTaskOverlay(message.task?.status === 'running', message.task?.message); return; }
       if (message.channel === 'saarthi:observe') { try { sendResponse({ ok: true, ...capture(message.observationId) }); } catch { sendResponse({ ok: false, code: 'PAGE_SCAN_LIMIT' }); } return; }
       if (message.channel === 'saarthi:act') { act(message.action, message.localValue, message.approved).then(sendResponse).catch(() => sendResponse({ ok: false, code: 'ACTION_FAILED' })); return true; }
     });
+    browser.runtime.sendMessage({ channel: 'saarthi:content:state' }).then((state: any) => setTaskOverlay(Boolean(state?.active), state?.message)).catch(() => {});
   },
 });

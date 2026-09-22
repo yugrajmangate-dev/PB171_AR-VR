@@ -25,6 +25,12 @@ const SELECTORS = [
     'textarea',
     '[role="button"]',
     '[role="link"]',
+    // Google Forms and several other component-based form products use a
+    // contenteditable <div role="textbox"> rather than an <input>.  It is a
+    // real editable control even when the contenteditable attribute is added
+    // after the first render, so collect it by its ARIA role too.
+    '[role="textbox"]',
+    '[role="combobox"]',
     '[role="checkbox"]',
     '[role="tab"]',
     '[onclick]',
@@ -111,7 +117,12 @@ function clean(text: string): string {
 // Never falls back to element.value — that could be the user's Aadhaar number.
 function getLabel(el: Element): string {
     const aria = el.getAttribute('aria-label');
-    if (aria) return clean(aria);
+    // "Your answer" is Google's generic placeholder, not the identity of
+    // the field.  Prefer aria-labelledby below in that case: it normally
+    // points at the question title (for example "Email address").  Without
+    // this distinction a privacy-scoped profile cannot be matched safely.
+    const genericAnswerPrompt = /^\s*(?:your\s+answer|answer|response)\s*$/i.test(aria || '');
+    if (aria && !genericAnswerPrompt) return clean(aria);
 
     // aria-labelledby may list several ids separated by whitespace; the label
     // is the concatenation of all of them, in order.
@@ -161,7 +172,7 @@ function getLabel(el: Element): string {
         return `${inputType} field`;
     }
 
-    return tag;
+    return aria ? clean(aria) : tag;
 }
 
 function getRole(el: Element): string {

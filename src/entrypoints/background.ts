@@ -11,6 +11,17 @@ export default defineBackground(() => {
     api.storage.session?.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
   });
   browser.runtime.onMessage.addListener((message: any, sender, sendResponse) => {
+    // Content scripts can only inspect or pause the task that owns their tab.
+    // They cannot start a task, approve an action, or read private task data.
+    if (message?.channel === 'saarthi:content:state' || message?.channel === 'saarthi:content:pause') {
+      (async () => {
+        await ready;
+        const ownsCurrentTab = Boolean(sender.id === browser.runtime.id && sender.tab?.id && controller.task?.tabId === sender.tab.id);
+        if (message.channel === 'saarthi:content:pause' && ownsCurrentTab && controller.task?.status === 'running') await controller.stop('paused');
+        return { active: ownsCurrentTab && controller.task?.status === 'running', message: controller.task?.message || '' };
+      })().then(result => sendResponse({ ok: true, ...result })).catch(() => sendResponse({ ok: false }));
+      return true;
+    }
     if (!message?.channel?.startsWith('saarthi:ui:')) return;
     // Only packaged UI pages may start tasks, authorize actions or inspect
     // the local task. Content scripts and page messages cannot use this API.

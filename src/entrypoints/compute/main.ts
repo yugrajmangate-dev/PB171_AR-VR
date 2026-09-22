@@ -6,7 +6,7 @@ import { maskText, SecretVault } from '../../agent/privacy';
 
 const asset = (path: string) => browser.runtime.getURL(path as any);
 env.allowRemoteModels = false; env.allowLocalModels = true; env.localModelPath = asset('/models/');
-if (env.backends.onnx.wasm) { env.backends.onnx.wasm.wasmPaths = asset('/runtime/ort/'); env.backends.onnx.wasm.numThreads = 1; env.backends.onnx.wasm.proxy = false; }
+if (env.backends.onnx.wasm) { env.backends.onnx.wasm.wasmPaths = asset('/runtime/ort/'); env.backends.onnx.wasm.numThreads = 0; env.backends.onnx.wasm.proxy = false; }
 let classifierPromise: Promise<any> | undefined; let ocrPromise: ReturnType<typeof createWorker> | undefined;
 let facePromise: Promise<FaceDetector> | undefined; let florencePromise: Promise<{ model: any; processor: any; device: string }> | undefined;
 const nerCache = new Map<string, string>();
@@ -49,13 +49,22 @@ function protectQuotedIntent(text: string): { text: string; restore: (value: str
 }
 
 async function ner(texts: string[], preserveQuotedIntent = false) {
-  classifierPromise ||= pipeline('token-classification', 'Xenova/bert-base-NER', { dtype: 'q8', device: 'wasm' }).catch(e => { classifierPromise = undefined; throw e; });
+  classifierPromise ||= (async () => {
+    // WebGPU runs the compact local privacy model on the GPU when Chromium
+    // exposes it. WASM remains a compatible, automatic fallback.
+    if ((navigator as any).gpu?.requestAdapter && await (navigator as any).gpu.requestAdapter()) {
+      try { return await pipeline('token-classification', 'Xenova/bert-base-NER', { dtype: 'q8', device: 'webgpu' }); } catch { /* fall back below */ }
+    }
+    return pipeline('token-classification', 'Xenova/bert-base-NER', { dtype: 'q8', device: 'wasm' });
+  })().catch(e => { classifierPromise = undefined; throw e; });
   const classifier = await classifierPromise;
-  const output: string[] = [];
-  for (const text of texts) {
-    if (!text.trim()) { output.push(text); continue; }
+  const resolved = new Map<string, string>();
+  // Large SPAs repeat navigation and button labels extensively. Scan each
+  // unique string once, then preserve the original order for the caller.
+  for (const text of new Set(texts)) {
+    if (!text.trim()) { resolved.set(text, text); continue; }
     const cacheKey = `${preserveQuotedIntent ? 'intent:' : 'text:'}${text}`;
-    if (nerCache.has(cacheKey)) { output.push(nerCache.get(cacheKey)!); continue; }
+    if (nerCache.has(cacheKey)) { resolved.set(text, nerCache.get(cacheKey)!); continue; }
     const protectedIntent = preserveQuotedIntent ? protectQuotedIntent(text) : { text, restore: (value: string) => value };
     let result = protectedIntent.text;
     // At most 350 UTF-16 units per window, with overlap, prevents BERT's
@@ -81,9 +90,9 @@ async function ner(texts: string[], preserveQuotedIntent = false) {
       if (result === '[PRIVATE_TEXT]') break;
     }
     result = protectedIntent.restore(result);
-    if (nerCache.size > 1500) nerCache.clear(); nerCache.set(cacheKey, result); output.push(result);
+    if (nerCache.size > 1500) nerCache.clear(); nerCache.set(cacheKey, result); resolved.set(text, result);
   }
-  return output;
+  return texts.map(text => resolved.get(text) ?? text);
 }
 async function vision(dataUrl: string, enhanced: boolean) {
   const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]!), c => c.charCodeAt(0));

@@ -71,8 +71,11 @@ export async function buildPayload(task: TaskRecord, observation: Observation, v
   // This first pass is pattern masking plus local vault discovery for the
   // complete scan. Nothing from this pass is exported directly.
   allInputs.forEach(t => { maskText(t, vault, origin); });
-  const exportedElements = observation.elements.slice(0, 200);
-  const exportedText = observation.text.slice(0, 80);
+  // The local NER model runs in the browser's WASM sandbox. A smaller,
+  // representative planner window keeps large single-page apps (notably
+  // ChatGPT and Drive) responsive before their first action.
+  const exportedElements = observation.elements.slice(0, 50);
+  const exportedText = observation.text.filter(item => item.text.length >= 3).slice(0, 24);
   const inputs = [task.goal, task.expectedText, ...exportedElements.flatMap(e => [e.label, ...e.options.map(o => o.label)]), ...exportedText.map(t => t.text)];
   const preMasked = inputs.map(t => maskText(t, vault, origin));
   let masked: string[];

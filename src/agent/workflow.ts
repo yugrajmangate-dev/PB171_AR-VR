@@ -34,6 +34,20 @@ export const APP_DEFINITIONS: AppDefinition[] = [
   { app: 'generic', origin: 'https://www.google.com', url: 'https://www.google.com/', words: /\b(?:google(?:\.com)?|google search)\b/i, completion: /(?:search results|web results|all|images|news|videos)/i },
 ];
 
+// Google Docs is represented as the existing `generic` workflow app so the
+// wire protocol stays backwards-compatible. Its destination is selected only
+// when the user explicitly names Google Docs in that workflow step.
+const GOOGLE_DOCS_DEFINITION: AppDefinition = {
+  app: 'generic', origin: 'https://docs.google.com', url: 'https://docs.google.com/document/u/0/',
+  words: /\b(?:google\s*docs?|docs\.google\.com)\b/i,
+  completion: /(?:document|editing|all changes saved|saved to drive)/i,
+};
+
+export function definitionForWorkflowStep(step: WorkflowStep): AppDefinition | undefined {
+  if (step.app === 'generic' && GOOGLE_DOCS_DEFINITION.words.test(`${step.objective} ${step.label}`)) return GOOGLE_DOCS_DEFINITION;
+  return appDefinition(step.app);
+}
+
 /**
  * A small, explicit registry for ordinary destination sites.  These entries
  * are intentionally fixed rather than accepting a URL invented by a model.
@@ -51,6 +65,11 @@ export interface RequestedDestination {
 export const REQUESTED_DESTINATIONS: RequestedDestination[] = [
   { origin: 'https://www.google.com', url: 'https://www.google.com/', label: 'Google', allowedOrigins: ['https://www.google.co.in'] },
   { origin: 'https://www.youtube.com', url: 'https://www.youtube.com/', label: 'YouTube' },
+  { origin: 'https://chatgpt.com', url: 'https://chatgpt.com/', label: 'ChatGPT' },
+  { origin: 'https://docs.google.com', url: 'https://docs.google.com/document/u/0/', label: 'Google Docs' },
+  { origin: 'https://drive.google.com', url: 'https://drive.google.com/drive/my-drive', label: 'Google Drive' },
+  { origin: 'https://www.instagram.com', url: 'https://www.instagram.com/', label: 'Instagram' },
+  { origin: 'https://www.facebook.com', url: 'https://www.facebook.com/', label: 'Facebook' },
 ];
 
 export function parseRequestedDestination(goal: string): RequestedDestination | undefined {
@@ -67,11 +86,29 @@ export function parseRequestedDestination(goal: string): RequestedDestination | 
   // Natural phrasing often omits ".com".  A search command that explicitly
   // names Google is also a destination request when the current tab is on a
   // different site.
-  if (/\b(?:go|open|visit|navigate|move)\s+(?:to|on|into)?\s+google\b/i.test(text)) {
+  if (/\b(?:go|open|visit|navigate|move)\s+(?:(?:to|on|into)\s+)?google\b(?!\s*(?:docs?|drive)\b)/i.test(text)) {
     return REQUESTED_DESTINATIONS.find(item => item.label === 'Google');
   }
   if (/\b(?:search|look\s+up|find)\s+(?:on\s+)?google(?:\.com)?\b/i.test(text)) {
     return REQUESTED_DESTINATIONS.find(item => item.label === 'Google');
+  }
+  if (/\b(?:go|open|visit|navigate|move)\s+(?:(?:to|on|into)\s+)?chat\s*gpt\b/i.test(text)) {
+    return REQUESTED_DESTINATIONS.find(item => item.label === 'ChatGPT');
+  }
+  if (/\b(?:go|open|visit|navigate|move)\s+(?:(?:to|on|into)\s+)?google\s*docs?\b/i.test(text)) {
+    return REQUESTED_DESTINATIONS.find(item => item.label === 'Google Docs');
+  }
+  if (/\b(?:go|open|visit|navigate|move)\s+(?:(?:to|on|into)\s+)?google\s*drive\b/i.test(text)) {
+    return REQUESTED_DESTINATIONS.find(item => item.label === 'Google Drive');
+  }
+  if (/\b(?:go|open|visit|navigate|move)\s+(?:(?:to|on|into)\s+)?youtube\b/i.test(text)) {
+    return REQUESTED_DESTINATIONS.find(item => item.label === 'YouTube');
+  }
+  if (/\b(?:go|open|visit|navigate|move)\s+(?:(?:to|on|into)\s+)?instagram\b/i.test(text)) {
+    return REQUESTED_DESTINATIONS.find(item => item.label === 'Instagram');
+  }
+  if (/\b(?:go|open|visit|navigate|move)\s+(?:(?:to|on|into)\s+)?facebook\b/i.test(text)) {
+    return REQUESTED_DESTINATIONS.find(item => item.label === 'Facebook');
   }
   return undefined;
 }
@@ -116,7 +153,7 @@ export function detectWorkflow(goal: string, startOrigin?: string): WorkflowStat
     complete: false,
     evidence: [],
   }));
-  const allowedOrigins = [...new Set([startOrigin, ...steps.map(step => appDefinition(step.app)?.origin)].filter(Boolean) as string[])];
+  const allowedOrigins = [...new Set([startOrigin, ...steps.map(definitionForWorkflowStep).map(definition => definition?.origin)].filter(Boolean) as string[])];
   return { enabled: true, current: 0, steps, appTabs: {}, allowedOrigins };
 }
 
@@ -127,7 +164,7 @@ export function currentWorkflowStep(task: TaskRecord): WorkflowStep | undefined 
 
 export function workflowOriginForStep(task: TaskRecord): string | undefined {
   const step = currentWorkflowStep(task);
-  return step ? appDefinition(step.app)?.origin : undefined;
+  return step ? definitionForWorkflowStep(step)?.origin : undefined;
 }
 
 function textOf(observation: Observation): string {
@@ -140,7 +177,7 @@ function textOf(observation: Observation): string {
 export function hasWorkflowEvidence(task: TaskRecord, observation: Observation, action?: AgentAction): boolean {
   const step = currentWorkflowStep(task);
   if (!step) return false;
-  const definition = appDefinition(step.app);
+  const definition = definitionForWorkflowStep(step);
   if (!definition) return false;
   const text = textOf(observation);
   const actionLooksRelevant = Boolean(action && ['CLICK', 'KEY', 'SUBMIT', 'TYPE'].includes(action.type));
@@ -148,7 +185,7 @@ export function hasWorkflowEvidence(task: TaskRecord, observation: Observation, 
   // A Google home page already contains words such as "All" and "Images".
   // For a generic search step, only a real /search result URL is completion
   // evidence; typing the query alone must never advance the route.
-  const genericSearchComplete = step.app !== 'generic' || !/google\.com/i.test(observation.url) || /\/search\b/i.test(observation.url);
+  const genericSearchComplete = definition.origin !== 'https://www.google.com' || !/google\.com/i.test(observation.url) || /\/search\b/i.test(observation.url);
   const signal = genericSearchComplete && definition.completion.test(text);
   const searchOrCompose = /search|look up|find|ask|message|email|send|write|reply|compose/i.test(objective);
   return signal && (actionLooksRelevant || task.journal.some(entry => ['verified', 'changed'].includes(entry.result || ''))) || Boolean(searchOrCompose && action && action.type === 'KEY' && action.key === 'Enter' && observation.fingerprint !== task.journal.at(-1)?.before);
