@@ -39,6 +39,11 @@ For non-sensitive text use TYPE. SELECT.value must be an option UUID, not its la
 When the goal asks to search, find, watch, or play an exact phrase, copy the
 quoted phrase verbatim into the TYPE value. Never replace a requested phrase
 with a generic query such as "random video", and never invent search terms.
+On a Google page, if the goal is to search Google and the observation contains
+an enabled textbox or combobox labelled Search, this is not ambiguous: return
+ACTION/TYPE for that control with the requested phrase. Then re-observe and
+return ACTION/KEY with key=Enter for that same control. Do not request
+clarification merely because the page observation is structured JSON.
 On YouTube, after typing a requested search phrase into a search textbox, use
 KEY with the same textbox and key=Enter, then re-observe the results page before
 choosing a result. Use WAIT after a click or navigation that loads async content.
