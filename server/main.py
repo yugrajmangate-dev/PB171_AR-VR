@@ -66,10 +66,10 @@ app.add_middleware(PayloadSizeLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    # Only the browser extension calls this server. Same rule as server/app.py.
+    allow_origin_regex=r"^(chrome-extension|moz-extension)://[a-zA-Z0-9-]+$",
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 
