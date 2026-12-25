@@ -73,7 +73,7 @@
 - [ ] Public APIs (lib functions) have JSDoc comments
 - [ ] Non-obvious logic has "why" comments (e.g., `actions.ts:60` — React native setter bypass)
 - [ ] README updated if behaviour changed (build commands, dev workflow)
-- [ ] `.hermes/references/pr-review-checklist.md` updated if new checklist categories are needed
+- [ ] `docs/references/pr-review-checklist.md` updated if new checklist categories are needed
 
 ---
 

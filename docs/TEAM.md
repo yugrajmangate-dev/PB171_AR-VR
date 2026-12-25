@@ -65,7 +65,7 @@ This document tracks individual contributions for the Smart India Hackathon 2026
 - **Issue:** #22 closed
 
 #### 7. Documentation
-- **Files:** `docs/API.md`, `.hermes/references/pr-review-checklist.md`
+- **Files:** `docs/API.md`, `docs/references/pr-review-checklist.md`
 - **Deliverables:**
   - Complete API documentation
   - PR review checklist for team
