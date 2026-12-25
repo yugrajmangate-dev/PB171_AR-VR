@@ -226,8 +226,8 @@ Test 3: Health check
 ## Documentation Review ✅
 
 **New Documentation:**
-- `.hermes/references/pr-review-workflow.md` (140 lines)
-- `.hermes/references/wxt-entrypoints.md` (updated)
+- `docs/references/pr-review-workflow.md` (140 lines)
+- `docs/references/wxt-entrypoints.md` (updated)
 - `server/.env.example` (configuration template)
 
 **Code Documentation:**
